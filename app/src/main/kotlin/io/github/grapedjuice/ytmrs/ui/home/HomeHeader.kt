@@ -1,5 +1,8 @@
 package io.github.grapedjuice.ytmrs.ui.home
 
+import io.github.grapedjuice.ytmrs.ui.video.VideoModel
+import io.github.grapedjuice.ytmrs.ui.video.ModeSwitch
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +68,8 @@ private fun Header(model: AppModel) {
             // What a pull does, for those who can't pull.
             modifier = Modifier.weight(1f).semantics { customActions = listOf(CustomAccessibilityAction(refresh) { model.refreshHome() }) },
         )
+        val videos = VideoModel.get(LocalContext.current)
+        ModeSwitch(false, videos::show, Modifier.padding(end = 6.dp))
         AvatarButton(model) { ui.go(Route.Settings()) }
     }
 }

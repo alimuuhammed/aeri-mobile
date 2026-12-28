@@ -96,7 +96,7 @@ private enum class PhoneTab(val label: Int) { Songs(R.string.phone_songs), Lists
 
 /** Asks for [permission]; once Android shows no window for it any more, opens the app's page in Android's settings. */
 @Composable
-private fun rememberAsk(permission: String, answered: (Boolean) -> Unit): () -> Unit {
+internal fun rememberAsk(permission: String, answered: (Boolean) -> Unit): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted && activity(context)?.shouldShowRequestPermissionRationale(permission) == false) openAppSettings(context)
@@ -212,7 +212,7 @@ private fun ListRow(l: PhoneList, title: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VideoRow(v: PhoneVideo, onClick: () -> Unit) {
+internal fun VideoRow(v: PhoneVideo, onClick: () -> Unit) {
     PhoneRow(v.title, DateUtils.formatElapsedTime(v.durationMs / 1000), onClick) { m ->
         Box(m.background(Ytm.surface), contentAlignment = Alignment.Center) { Icon(PhoneIcons.Video, contentDescription = null, tint = Ytm.dim, modifier = Modifier.size(24.dp)) }
     }

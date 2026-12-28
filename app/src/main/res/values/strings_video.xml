@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mode_music">Music</string>
+    <string name="mode_video">Video</string>
+    <string name="video_home">Home</string>
+    <string name="video_watched">Watched</string>
+    <string name="video_phone">On phone</string>
+    <string name="video_search">Search videos</string>
+    <string name="video_for_you">For you</string>
+    <string name="video_t_music">Music</string>
+    <string name="video_t_comedy">Comedy</string>
+    <string name="video_t_football">Football</string>
+    <string name="video_t_news">News</string>
+    <string name="video_t_games">Games</string>
+    <string name="video_t_cooking">Cooking</string>
+    <string name="video_t_series">Series</string>
+    <string name="video_nothing">No videos found</string>
+    <string name="video_nothing_watched">Videos you watch show up here</string>
+    <string name="video_clear">Clear watched videos</string>
+    <string name="video_fullscreen">Full screen</string>
+    <string name="video_live">Live</string>
+</resources>

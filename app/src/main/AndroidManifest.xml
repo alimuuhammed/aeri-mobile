@@ -113,6 +113,15 @@
             android:exported="false"
             android:screenOrientation="fullUser"
             tools:ignore="DiscouragedApi" />
+        <!-- A video being watched, with what to watch next under it; it goes on in a small window. -->
+        <activity
+            android:name=".WatchActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="fullUser"
+            android:supportsPictureInPicture="true"
+            tools:ignore="DiscouragedApi" />
         <!-- Covers for the car and the system's media controls, which take none from the web. Only they may read them. -->
         <provider
             android:name=".CoverProvider"
