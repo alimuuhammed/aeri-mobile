@@ -165,7 +165,7 @@ class WatchActivity : ComponentActivity() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) failed = false
+            if (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) failed = false
             // Its one more try did not help either.
             if (playbackState == Player.STATE_IDLE && player?.playerError != null) failed = true
         }

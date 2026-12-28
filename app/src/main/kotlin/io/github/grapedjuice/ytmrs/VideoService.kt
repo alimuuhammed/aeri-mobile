@@ -78,7 +78,14 @@ class VideoService : MediaSessionService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 val id = player.currentMediaItem?.mediaId ?: return
-                if (triedAgain == id) return
+                if (triedAgain == id) {
+                    // One that came up by itself is passed over: the screen may be off, with nobody to try again.
+                    if (player.currentMediaItemIndex > 0 && player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                        player.prepare()
+                    }
+                    return
+                }
                 // An address goes stale, or was refused: once more with another one.
                 triedAgain = id
                 videos.forgetAddress(id)
