@@ -95,6 +95,49 @@ internal class VideoModel private constructor(context: Context) {
     private var job: Job? = null
     private var next: (suspend () -> VideoList)? = null
 
+    private val _account = MutableStateFlow(VideoFeed())
+
+    /** What the account watched on YouTube. */
+    val account: StateFlow<VideoFeed> = _account.asStateFlow()
+    private var accountJob: Job? = null
+    private var accountNext: String? = null
+
+    /** Someone else is signed in, or nobody: the lists were another one's. */
+    fun accountChanged() {
+        accountJob?.cancel()
+        accountNext = null
+        _account.value = VideoFeed()
+        if (_query.value == null && _topic.value == VideoTopic.ForYou) load()
+    }
+
+    fun loadAccount() {
+        accountJob?.cancel()
+        accountNext = null
+        readAccount(emptyList()) { site.history() }
+    }
+
+    fun moreAccount() {
+        val token = accountNext ?: return
+        if (_account.value.loading) return
+        readAccount(_account.value.videos) { site.homeMore(token) }
+    }
+
+    private fun readAccount(had: List<Video>, get: suspend () -> VideoList) {
+        _account.value = VideoFeed(had, loading = true)
+        accountJob = scope.launch {
+            _account.value = try {
+                val got = withContext(Dispatchers.IO) { get() }
+                val all = (had + got.videos).distinctBy { it.id }
+                accountNext = got.next.takeIf { all.size > had.size }
+                VideoFeed(all, more = accountNext != null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                VideoFeed(had, failed = AppModel.messageFor(e))
+            }
+        }
+    }
+
     private val read = scope.launch {
         val (was, list) = withContext(disk) { prefs.getBoolean(ON, false) to file.read().items.mapNotNull(::decode) }
         if (was) _on.value = true

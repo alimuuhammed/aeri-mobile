@@ -1,5 +1,13 @@
 package io.github.grapedjuice.ytmrs.ui.video
 
+import io.github.grapedjuice.ytmrs.ui.SettingsPage
+import io.github.grapedjuice.ytmrs.ui.Route
+import io.github.grapedjuice.ytmrs.ui.AvatarButton
+import io.github.grapedjuice.ytmrs.ui.AccountState
+import io.github.grapedjuice.ytmrs.SignInActivity
+import androidx.compose.runtime.mutableIntStateOf
+import android.widget.Toast
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,16 +92,33 @@ internal fun VideoScreen(model: AppModel, videos: VideoModel) {
     var tab by rememberSaveable { mutableStateOf(VideoTab.Home) }
     val query by videos.query.collectAsState()
     BackHandler(enabled = tab != VideoTab.Home || query != null) { if (tab != VideoTab.Home) tab = VideoTab.Home else videos.leaveSearch() }
+    val epoch by model.account.epoch.collectAsState()
+    var known by rememberSaveable { mutableIntStateOf(epoch) }
+    LaunchedEffect(epoch) {
+        if (epoch != known) videos.accountChanged()
+        known = epoch
+    }
+    // What signing in has to say.
+    LaunchedEffect(Unit) { model.account.notes.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     val open: (Video) -> Unit = { context.startActivity(WatchActivity.of(context, it)) }
     Column(Modifier.fillMaxSize().background(Ytm.bg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.app_name), color = Ytm.text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f).padding(start = 4.dp))
             ModeSwitch(true, videos::show)
+            AvatarButton(model) {
+                if (model.account.signedIn) {
+                    // The account's page is among the music's settings.
+                    model.nav.push(Route.Settings(SettingsPage.Account))
+                    videos.show(false)
+                } else {
+                    context.startActivity(Intent(context, SignInActivity::class.java))
+                }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
             when (tab) {
                 VideoTab.Home -> Front(videos, query, open)
-                VideoTab.Watched -> Watched(videos, open)
+                VideoTab.Watched -> Watched(model, videos, open)
                 VideoTab.Phone -> OnPhone(model)
             }
         }
@@ -182,13 +207,49 @@ private fun SearchField(query: String?, videos: VideoModel) {
     }
 }
 
+/** What was watched: on YouTube with the account, on any device, or here in the app. */
 @Composable
-private fun Watched(videos: VideoModel, open: (Video) -> Unit) {
+private fun Watched(model: AppModel, videos: VideoModel, open: (Video) -> Unit) {
+    val context = LocalContext.current
+    val account by model.account.state.collectAsState()
+    var here by rememberSaveable { mutableStateOf(false) }
     val watched by videos.watched.collectAsState()
-    if (watched.isEmpty()) return EmptyPage(Icons.History, stringResource(R.string.video_nothing_watched))
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)) {
-        items(watched, key = { it.id }) { v -> SmallVideo(v) { open(v) } }
-        item(key = "clear") { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { PillButton(stringResource(R.string.video_clear), onClick = videos::forgetWatched) } }
+    val feed by videos.account.collectAsState()
+    val signedIn = account is AccountState.SignedIn
+    // Read again each time it is opened: something may have been watched elsewhere.
+    LaunchedEffect(signedIn, here) { if (signedIn && !here) videos.loadAccount() }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(stringResource(R.string.video_account), !here) { here = false }
+            FilterChip(stringResource(R.string.video_here), here) { here = true }
+        }
+        when {
+            here && watched.isEmpty() -> EmptyPage(Icons.History, stringResource(R.string.video_nothing_watched))
+            here -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(watched, key = { it.id }) { v -> SmallVideo(v) { open(v) } }
+                item(key = "clear") { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { PillButton(stringResource(R.string.video_clear), onClick = videos::forgetWatched) } }
+            }
+            account is AccountState.Loading -> Loading()
+            !signedIn -> EmptyPage(
+                Icons.User, stringResource(R.string.video_sign_in), stringResource(R.string.video_sign_in_body),
+                action = stringResource(R.string.sign_in_with_google), onAction = { context.startActivity(Intent(context, SignInActivity::class.java)) },
+            )
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(feed.videos, key = { it.id }) { v -> SmallVideo(v) { open(v) } }
+                val failed = feed.failed
+                when {
+                    feed.loading -> item(key = "loading") { Loading() }
+                    failed != null -> item(key = "failed") {
+                        Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(stringResource(failed), color = Ytm.dim, fontSize = 14.5.sp)
+                            PillButton(stringResource(R.string.retry), onClick = videos::loadAccount)
+                        }
+                    }
+                    feed.videos.isEmpty() -> item(key = "none") { EmptyPage(Icons.History, stringResource(R.string.video_no_history), stringResource(R.string.video_no_history_body)) }
+                    feed.more -> item(key = "more") { LaunchedEffect(feed.videos.size) { videos.moreAccount() } }
+                }
+            }
+        }
     }
 }
 

@@ -44,6 +44,16 @@ class VideoSite(private val api: InnerTube, private val clock: () -> Long = Syst
     /** The account's own front page; nothing signed out. */
     suspend fun home(): VideoList = if (api.account == null) VideoList(emptyList()) else VideoParse.list(call("browse", buildJsonObject { put("browseId", "FEwhat_to_watch") }, signed = true))
 
+    /** What the account watched on YouTube, on any device, the latest first. */
+    suspend fun history(): VideoList {
+        if (api.account == null) throw NotSignedIn()
+        val v = call("browse", buildJsonObject { put("browseId", "FEhistory") }, signed = true)
+        val l = VideoParse.list(v)
+        // Cookies that don't sign in any more get a page that asks to.
+        if (l.videos.isEmpty() && AccountParse.loggedOut(v)) throw NotSignedIn()
+        return l
+    }
+
     suspend fun homeMore(token: String): VideoList = VideoParse.list(call("browse", next(token), signed = true))
 
     suspend fun page(video: Video): VideoPage = VideoParse.page(call("next", buildJsonObject { put("videoId", video.id) }), video)

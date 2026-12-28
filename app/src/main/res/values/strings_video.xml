@@ -16,6 +16,12 @@
     <string name="video_t_series">Series</string>
     <string name="video_nothing">No videos found</string>
     <string name="video_nothing_watched">Videos you watch show up here</string>
+    <string name="video_account">YouTube history</string>
+    <string name="video_here">In this app</string>
+    <string name="video_sign_in">See your YouTube history</string>
+    <string name="video_sign_in_body">Sign in to get your history and suggestions here.</string>
+    <string name="video_no_history">Nothing in your YouTube history</string>
+    <string name="video_no_history_body">It may be paused or cleared in your Google account, or belong to another channel.</string>
     <string name="video_clear">Clear watched videos</string>
     <string name="video_fullscreen">Full screen</string>
     <string name="video_live">Live</string>
