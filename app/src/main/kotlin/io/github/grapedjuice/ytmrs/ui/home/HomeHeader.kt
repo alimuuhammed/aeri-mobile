@@ -1,8 +1,5 @@
 package io.github.grapedjuice.ytmrs.ui.home
 
-import io.github.grapedjuice.ytmrs.ui.video.VideoModel
-import io.github.grapedjuice.ytmrs.ui.video.ModeSwitch
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +17,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import io.github.grapedjuice.ytmrs.R
-import androidx.compose.ui.unit.em
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,7 +30,6 @@ import io.github.grapedjuice.ytmrs.ui.OfflineNotice
 import io.github.grapedjuice.ytmrs.ui.Route
 import io.github.grapedjuice.ytmrs.ui.Tab
 import io.github.grapedjuice.ytmrs.ui.Ytm
-import io.github.grapedjuice.ytmrs.ui.lookSpacing
 import io.github.grapedjuice.ytmrs.ui.lookWeight
 
 /** The app's name and the account's picture. */
@@ -64,12 +59,10 @@ private fun Header(model: AppModel) {
         Logo()
         Spacer(Modifier.width(10.dp))
         Text(
-            stringResource(R.string.app_name), color = Ytm.text, fontSize = 21.sp, fontWeight = lookWeight(FontWeight.ExtraBold), letterSpacing = lookSpacing((-0.03).em),
+            stringResource(R.string.app_name), color = Ytm.text, fontSize = 21.sp, fontWeight = lookWeight(FontWeight.ExtraBold),
             // What a pull does, for those who can't pull.
             modifier = Modifier.weight(1f).semantics { customActions = listOf(CustomAccessibilityAction(refresh) { model.refreshHome() }) },
         )
-        val videos = VideoModel.get(LocalContext.current)
-        ModeSwitch(false, videos::show, Modifier.padding(end = 6.dp))
         AvatarButton(model) { ui.go(Route.Settings()) }
     }
 }

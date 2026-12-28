@@ -1,6 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui
 
-import android.content.Intent
+import io.github.grapedjuice.ytmrs.ui.video.watch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.grapedjuice.ytmrs.R
-import io.github.grapedjuice.ytmrs.VideoActivity
 import io.github.grapedjuice.ytmrs.innertube.Track
 import io.github.grapedjuice.ytmrs.innertube.episode
 import io.github.grapedjuice.ytmrs.innertube.onPhone
@@ -73,7 +72,7 @@ internal val songMenuItems: List<SongMenuItem> = listOf(
         }
     },
     SongMenuItem(85, MenuPart.Go, show = { _, track, _ -> !track.episode && (track.video || track.musicVideo || (track.artists.isNotEmpty() && track.duration != null)) }) { ui, track, _ ->
-        MenuItem(PhoneIcons.Video, stringResource(R.string.watch_video)) { ui.closeSheet(); ui.context.startActivity(VideoActivity.of(ui.context, track).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        MenuItem(PhoneIcons.Video, stringResource(R.string.watch_video)) { ui.closeSheet(); ui.watch(track, ui.player.state.value.mediaId?.takeIf { it == track.id }) }
     },
     SongMenuItem(90, MenuPart.Away, show = { _, track, _ -> track.artists.isNotEmpty() && !track.episode }) { ui, track, _ ->
         MenuItem(Icons.Ban, stringResource(R.string.dont_recommend_artist)) { ui.closeSheet(); ui.banArtist(track) }

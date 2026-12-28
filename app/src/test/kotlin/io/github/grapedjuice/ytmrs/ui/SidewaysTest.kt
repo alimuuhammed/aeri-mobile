@@ -14,38 +14,38 @@ class SidewaysTest {
     fun thePillIsUnderItsTab() {
         for (tab in 0..2) {
             val fromStart = pad + third * tab + third / 2f
-            assertEquals(fromStart, TabSlide.middle(tab.toFloat(), wide, pad, rtl = false), 0.001f)
-            assertEquals(wide - fromStart, TabSlide.middle(tab.toFloat(), wide, pad, rtl = true), 0.001f)
+            assertEquals(fromStart, TabSlide.middle(tab.toFloat(), wide, pad, rtl = false, tabs = 3), 0.001f)
+            assertEquals(wide - fromStart, TabSlide.middle(tab.toFloat(), wide, pad, rtl = true, tabs = 3), 0.001f)
         }
     }
 
     @Test
     fun thePillFollowsTheFinger() {
         for (rtl in listOf(false, true)) for (dx in listOf(-third, -20f, 35f, third)) {
-            val before = TabSlide.middle(1f, wide, pad, rtl)
-            val after = TabSlide.middle(TabSlide.dragged(1f, dx, third, rtl), wide, pad, rtl)
+            val before = TabSlide.middle(1f, wide, pad, rtl, tabs = 3)
+            val after = TabSlide.middle(TabSlide.dragged(1f, dx, third, rtl, tabs = 3), wide, pad, rtl, tabs = 3)
             assertEquals(dx, after - before, 0.01f)
         }
     }
 
     @Test
     fun aSwipeToTheRightGoesToTheTabThere() {
-        assertEquals(2, TabSlide.landing(TabSlide.dragged(1f, third * 0.8f, third, rtl = false), Sideways.along(300f, rtl = false) / third))
-        assertEquals(0, TabSlide.landing(TabSlide.dragged(1f, third * 0.8f, third, rtl = true), Sideways.along(300f, rtl = true) / third))
+        assertEquals(2, TabSlide.landing(TabSlide.dragged(1f, third * 0.8f, third, rtl = false, tabs = 3), Sideways.along(300f, rtl = false) / third, tabs = 3))
+        assertEquals(0, TabSlide.landing(TabSlide.dragged(1f, third * 0.8f, third, rtl = true, tabs = 3), Sideways.along(300f, rtl = true) / third, tabs = 3))
         // A flick goes on by itself.
-        assertEquals(1, TabSlide.landing(0.3f, 4f))
-        assertEquals(0, TabSlide.landing(0.3f, 0f))
+        assertEquals(1, TabSlide.landing(0.3f, 4f, tabs = 3))
+        assertEquals(0, TabSlide.landing(0.3f, 0f, tabs = 3))
     }
 
     @Test
     fun pastTheEndsItGivesLittle() {
         for (rtl in listOf(false, true)) {
             val out = if (rtl) -third else third
-            assertEquals(2.3f, TabSlide.dragged(2f, out, third, rtl), 0.001f)
-            assertEquals(-0.3f, TabSlide.dragged(0f, -out, third, rtl), 0.001f)
+            assertEquals(2.3f, TabSlide.dragged(2f, out, third, rtl, tabs = 3), 0.001f)
+            assertEquals(-0.3f, TabSlide.dragged(0f, -out, third, rtl, tabs = 3), 0.001f)
         }
-        assertEquals(2, TabSlide.landing(2.3f, 10f))
-        assertEquals(0, TabSlide.landing(-0.3f, -10f))
+        assertEquals(2, TabSlide.landing(2.3f, 10f, tabs = 3))
+        assertEquals(0, TabSlide.landing(-0.3f, -10f, tabs = 3))
     }
 
     @Test

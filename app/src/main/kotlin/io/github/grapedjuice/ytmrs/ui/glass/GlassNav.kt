@@ -97,7 +97,7 @@ internal fun GlassNavPill(selected: Tab, modifier: Modifier, onSelect: (Tab) -> 
     LaunchedEffect(selected) {
         if (pos.targetValue != selected.ordinal.toFloat()) pos.animateTo(selected.ordinal.toFloat(), spring)
     }
-    val labelWidths = remember { mutableStateListOf(0f, 0f, 0f) }
+    val labelWidths = remember { mutableStateListOf(*FloatArray(navItems.size).toTypedArray()) }
     val fit = navFit()
     val plain = motion.still || motion.lite
     var held by remember { mutableStateOf(false) }
@@ -115,7 +115,7 @@ internal fun GlassNavPill(selected: Tab, modifier: Modifier, onSelect: (Tab) -> 
         modifier.width(fit.width(longest)).height(56.dp)
             .pointerInput(rtl) {
                 var p0 = 0f
-                val third = (size.width - 8.dp.toPx()) / 3f
+                val third = (size.width - 8.dp.toPx()) / navItems.size
                 axisDrags(
                     accept = { it == Axis.X },
                     onStart = {
@@ -219,8 +219,8 @@ private class NavDrop(private val at: () -> Float, private val swell: () -> Floa
 
     /** The left and right edge of a drop at [p]: as wide as the icon and the name there, and inside the bar. */
     private fun reach(p: Float, width: Float, pad: Float, extra: Float, rtl: Boolean): ClosedFloatingPointRange<Float> {
-        val i0 = floor(p).toInt().coerceIn(0, 2)
-        val i1 = (i0 + 1).coerceAtMost(2)
+        val i0 = floor(p).toInt().coerceIn(0, navItems.lastIndex)
+        val i1 = (i0 + 1).coerceAtMost(navItems.lastIndex)
         val f = (p - i0).coerceIn(0f, 1f)
         val w = extra + labelWidths[i0] + (labelWidths[i1] - labelWidths[i0]) * f
         val c = TabSlide.middle(p, width, pad, rtl)

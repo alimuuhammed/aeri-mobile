@@ -1,7 +1,11 @@
 package io.github.grapedjuice.ytmrs.ui.video
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.Optional
+import io.github.grapedjuice.ytmrs.innertube.videoOf
+import io.github.grapedjuice.ytmrs.innertube.Track
+import androidx.compose.foundation.lazy.LazyListState
 import android.content.Context
-import androidx.core.content.edit
 import io.github.grapedjuice.ytmrs.R
 import io.github.grapedjuice.ytmrs.innertube.InnerTube
 import io.github.grapedjuice.ytmrs.innertube.Video
@@ -53,6 +57,9 @@ internal enum class VideoTopic(val label: Int, private val english: String = "",
     }
 }
 
+/** The parts of the Videos tab: the front page, what was watched, and the phone's own. */
+internal enum class VideoPart { Front, Watched, Phone }
+
 /** A list as it loads. */
 internal data class VideoFeed(
     val videos: List<Video> = emptyList(),
@@ -62,20 +69,24 @@ internal data class VideoFeed(
     val more: Boolean = false,
 )
 
-/** The videos' side of the app: whether it shows, its lists and what was watched. Kept for the whole process. */
+/** The videos' side of the app: its lists and what was watched. Kept for the whole process. */
 internal class VideoModel private constructor(context: Context) {
     private val app = context.applicationContext
     private val services = YtmServices.get(app)
     val site = VideoSite(services.api)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val disk = Dispatchers.IO.limitedParallelism(1)
-    private val prefs by lazy { app.getSharedPreferences("video", Context.MODE_PRIVATE) }
     private val file = JsonFile { File(app.filesDir, "videos_watched.json") }
 
-    private val _on = MutableStateFlow(false)
+    /** The front page as it was last, to show at once while a new one comes. */
+    private val frontFile = JsonFile { File(app.cacheDir, "videos_front.json") }
+    private var kept: List<Video> = emptyList()
 
-    /** The app shows videos, and not music. */
-    val on: StateFlow<Boolean> = _on.asStateFlow()
+    /** Where the front page is scrolled to. */
+    val list = LazyListState()
+
+    /** Which part of the page shows. */
+    val part = MutableStateFlow(VideoPart.Front)
 
     private val _watched = MutableStateFlow<List<Video>>(emptyList())
 
@@ -103,10 +114,20 @@ internal class VideoModel private constructor(context: Context) {
     private var accountNext: String? = null
 
     /** Someone else is signed in, or nobody: the lists were another one's. */
-    fun accountChanged() {
+    fun accountIs(epoch: Int) {
+        if (epoch == accountEpoch) return
+        val first = accountEpoch < 0
+        accountEpoch = epoch
+        if (!first) accountChanged()
+    }
+
+    private var accountEpoch = -1
+
+    private fun accountChanged() {
         accountJob?.cancel()
         accountNext = null
         _account.value = VideoFeed()
+        kept = emptyList()
         if (_query.value == null && _topic.value == VideoTopic.ForYou) load()
     }
 
@@ -139,14 +160,9 @@ internal class VideoModel private constructor(context: Context) {
     }
 
     private val read = scope.launch {
-        val (was, list) = withContext(disk) { prefs.getBoolean(ON, false) to file.read().items.mapNotNull(::decode) }
-        if (was) _on.value = true
+        val (list, front) = withContext(disk) { file.read().items.mapNotNull(::decode) to frontFile.read().items.mapNotNull(::decode) }
+        kept = front
         _watched.value = (_watched.value + list).distinctBy { it.id }
-    }
-
-    fun show(videos: Boolean) {
-        _on.value = videos
-        scope.launch(disk) { prefs.edit { putBoolean(ON, videos) } }
     }
 
     fun pick(t: VideoTopic) {
@@ -177,6 +193,7 @@ internal class VideoModel private constructor(context: Context) {
         val t = _topic.value
         run(emptyList()) {
             read.join()
+            if (q == null && t == VideoTopic.ForYou && kept.isNotEmpty()) _feed.value = VideoFeed(kept, loading = true)
             services.accountLoaded.await()
             when {
                 q != null -> found(q)
@@ -202,10 +219,15 @@ internal class VideoModel private constructor(context: Context) {
                 // One that brings nothing new would be asked for without an end.
                 if (got.next == null || all.size == had.size) next = null
                 _feed.value = VideoFeed(all, more = next != null)
+                if (had.isEmpty() && _query.value == null && _topic.value == VideoTopic.ForYou && all.isNotEmpty()) {
+                    kept = all.take(FRONT)
+                    val front = JsonArray(kept.map(::encode))
+                    scope.launch(disk) { frontFile.write(front) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _feed.value = VideoFeed(had, failed = AppModel.messageFor(e), more = false)
+                _feed.value = VideoFeed(had.ifEmpty { _feed.value.videos }, failed = AppModel.messageFor(e), more = false)
             }
         }
     }
@@ -252,8 +274,46 @@ internal class VideoModel private constructor(context: Context) {
         null
     }
 
+    private class Address(val url: String, val at: Long)
+
+    private val addresses = ConcurrentHashMap<String, Address>()
+
+    /** Where the video [id] is played from. Kept for a while: YouTube's addresses live for hours. */
+    suspend fun address(id: String): String {
+        addresses[id]?.takeIf { System.currentTimeMillis() - it.at < ADDRESS_MS }?.let { return it.url }
+        services.accountLoaded.await()
+        return services.resolver.videoPlaylist(id).also { addresses[id] = Address(it, System.currentTimeMillis()) }
+    }
+
+    fun forgetAddress(id: String) {
+        addresses.remove(id)
+    }
+
+    /** The video found for each song; an empty one where there is none. */
+    private val songs = ConcurrentHashMap<String, Optional<Video>>()
+
+    fun knowsVideoOf(t: Track): Boolean = t.video || t.musicVideo || songs.containsKey(t.id)
+
+    /** The video of the song [t]: its official one, else one YouTube finds by its name. Null when there is none. */
+    suspend fun videoOf(t: Track): Video? = withContext(Dispatchers.IO) {
+        fun of(v: Track) = Video(v.id, v.title, v.artistLine, length = v.duration?.let { formatTime(it * 1000L) }.orEmpty())
+        if (t.video || t.musicVideo) return@withContext of(t)
+        songs[t.id]?.let { return@withContext it.orElse(null) }
+        val found = services.api.videoOf(t)?.let(::of) ?: site.search("${t.title} ${t.artistLine}".trim()).videos.take(5).firstOrNull { names(it.title, t.title) }
+        songs[t.id] = Optional.ofNullable(found)
+        found
+    }
+
+    /** Has the video of [t] ready, so that it opens at once. */
+    suspend fun warm(t: Track) {
+        quiet { videoOf(t)?.let { address(it.id) } }
+    }
+
     fun noteWatched(v: Video) {
-        keep((listOf(v) + _watched.value.filter { it.id != v.id }).take(KEPT))
+        // One known by its name alone does not take the place of what is known already.
+        if (_watched.value.firstOrNull()?.id == v.id) return
+        val whole = (_feed.value.videos + _watched.value + _account.value.videos).firstOrNull { it.id == v.id } ?: v
+        keep((listOf(whole) + _watched.value.filter { it.id != v.id }).take(KEPT))
     }
 
     fun forgetWatched() = keep(emptyList())
@@ -264,9 +324,17 @@ internal class VideoModel private constructor(context: Context) {
     }
 
     companion object {
-        private const val ON = "on"
         private const val KEPT = 200
         private const val SEEDS = 4
+        private const val FRONT = 30
+        private const val ADDRESS_MS = 2 * 3_600_000L
+
+        /** Whether [title], a video's, has the name of the song [song] in it, whatever stands in brackets there. */
+        fun names(title: String, song: String): Boolean {
+            fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+            val name = plain(song.substringBefore('(').substringBefore('['))
+            return name.isNotEmpty() && name in plain(title)
+        }
 
         @Volatile private var instance: VideoModel? = null
 

@@ -1,5 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui
 
+import io.github.grapedjuice.ytmrs.ui.phone.PhoneIcons
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
@@ -63,12 +64,13 @@ internal class NavItem(val tab: Tab, val icon: ImageVector, val label: Int)
 
 internal val navItems = listOf(
     NavItem(Tab.Home, Icons.Home, R.string.nav_home),
+    NavItem(Tab.Videos, PhoneIcons.Video, R.string.nav_videos),
     NavItem(Tab.Search, Icons.Search, R.string.nav_search),
     NavItem(Tab.Library, Icons.Library, R.string.nav_library),
 )
 
 /**
- * The floating nav: 312 by 56, three equal thirds. One pill in the selected-tab color sits
+ * The floating nav: 56 high, an equal part for each tab. One pill in the selected-tab color sits
  * under the selected third, as wide as its icon and label plus 12 on each side, and slides
  * to another tab on a critically damped spring (no overshoot). Each third's icon moves
  * aside and its label fades in as the pill arrives; the others show only a dim icon.
@@ -84,7 +86,7 @@ internal fun NavPill(selected: Tab, modifier: Modifier = Modifier, onSelect: (Ta
         if (pos.targetValue != selected.ordinal.toFloat()) pos.animateTo(selected.ordinal.toFloat(), navMotion.spring(380f, 1f, 0.001f))
     }
     // Each label's width in pixels, measured; the pill and the icons follow them.
-    val labelWidths = remember { mutableStateListOf(0f, 0f, 0f) }
+    val labelWidths = remember { mutableStateListOf(*FloatArray(navItems.size).toTypedArray()) }
     val fit = navFit()
     val corners = Ytm.corners
     val shape = corners.bar(28)
@@ -101,7 +103,7 @@ internal fun NavPill(selected: Tab, modifier: Modifier = Modifier, onSelect: (Ta
             // on the tab it is heading for, carrying the finger's speed.
             .pointerInput(rtl) {
                 var p0 = 0f
-                val third = (size.width - 8.dp.toPx()) / 3f
+                val third = (size.width - 8.dp.toPx()) / navItems.size
                 axisDrags(
                     accept = { it == Axis.X },
                     onStart = { p0 = pos.value },
@@ -124,8 +126,8 @@ internal fun NavPill(selected: Tab, modifier: Modifier = Modifier, onSelect: (Ta
                 val p = pos.value
                 val pad = 4.dp.toPx()
                 val inner = size.width - 2 * pad
-                val i0 = floor(p).toInt().coerceIn(0, 2)
-                val i1 = (i0 + 1).coerceAtMost(2)
+                val i0 = floor(p).toInt().coerceIn(0, navItems.lastIndex)
+                val i1 = (i0 + 1).coerceAtMost(navItems.lastIndex)
                 val f = (p - i0).coerceIn(0f, 1f)
                 val extra = 54.dp.toPx()
                 val w = (extra + labelWidths[i0]) + ((extra + labelWidths[i1]) - (extra + labelWidths[i0])) * f
@@ -155,8 +157,11 @@ internal class NavFit(val label: TextUnit, private val room: Dp?) {
      * too long for its third (the selected one and its icon need its width plus 30), and all the room there
      * is once the names are smaller for it.
      */
-    fun width(longest: Dp): Dp = room ?: max(312.dp, longest * 3 + 98.dp)
+    fun width(longest: Dp): Dp = room ?: max(312.dp, longest * navItems.size + navRoom(navItems.size))
 }
+
+/** What the nav needs besides its [tabs]' names: 30 for each one's icon, and its rim. */
+private fun navRoom(tabs: Int): Dp = 30.dp * tabs + 8.dp
 
 /** The size of the tabs' names here, and what that makes of the nav's width. */
 @Composable
@@ -181,9 +186,9 @@ internal fun navFit(): NavFit {
  * wider nav than the [room] there is, they are as much smaller as it takes for the name in the last tab to stay
  * clear of the nav's edge when the nav has all of that room, down to [LEAST_TEXT].
  */
-internal fun navLabelSize(name: Dp, full: Dp, room: Dp): Dp {
-    if (name * 3 + 98.dp <= room) return full
-    return (full * (((room - 8.dp) / 3 - 44.dp) / name)).coerceAtLeast(LEAST_TEXT).coerceAtMost(full)
+internal fun navLabelSize(name: Dp, full: Dp, room: Dp, tabs: Int = navItems.size): Dp {
+    if (name * tabs + navRoom(tabs) <= room) return full
+    return (full * (((room - 8.dp) / tabs - 44.dp) / name)).coerceAtLeast(LEAST_TEXT).coerceAtMost(full)
 }
 
 @Composable

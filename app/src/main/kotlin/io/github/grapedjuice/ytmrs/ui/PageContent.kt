@@ -1,5 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui
 
+import io.github.grapedjuice.ytmrs.ui.video.VideosPage
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import io.github.grapedjuice.ytmrs.player.PlayerController
@@ -20,6 +21,7 @@ internal fun PageContent(e: Entry, model: AppModel, player: PlayerController, st
     when (val r = e.route) {
         is Route.Root -> when (r.tab) {
             Tab.Home -> HomeScreen(model, player, state, homeList)
+            Tab.Videos -> VideosPage(model)
             Tab.Search -> SearchScreen(model, player, state, searchList)
             Tab.Library -> LibraryScreen(model, state, libraryList)
         }

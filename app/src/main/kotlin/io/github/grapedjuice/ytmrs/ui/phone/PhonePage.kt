@@ -48,7 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.grapedjuice.ytmrs.R
-import io.github.grapedjuice.ytmrs.VideoActivity
+import io.github.grapedjuice.ytmrs.WatchActivity
 import io.github.grapedjuice.ytmrs.player.PhoneList
 import io.github.grapedjuice.ytmrs.player.PhoneMusic
 import io.github.grapedjuice.ytmrs.player.PhoneVideo
@@ -176,7 +176,7 @@ internal fun PhonePage(model: AppModel) {
                     !mayVideos -> item(key = "ask-videos") { EmptyPage(PhoneIcons.Video, stringResource(R.string.phone_ask_videos_title), action = stringResource(R.string.phone_allow), onAction = askVideos) }
                     videos == null -> {}
                     seen.isEmpty() -> item(key = "none") { if (query.isEmpty()) EmptyPage(PhoneIcons.Video, stringResource(R.string.phone_no_videos)) else NothingFound(stringResource(R.string.nothing_found)) { find.clearText() } }
-                    else -> items(seen, key = { "v-${it.id}" }, contentType = { "video" }) { v -> VideoRow(v) { context.startActivity(VideoActivity.of(context, v)) } }
+                    else -> items(seen, key = { "v-${it.id}" }, contentType = { "video" }) { v -> VideoRow(v) { context.startActivity(WatchActivity.of(context, v)) } }
                 }
                 return@LazyColumn
             }

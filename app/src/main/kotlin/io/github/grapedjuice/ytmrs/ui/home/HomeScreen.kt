@@ -156,6 +156,9 @@ private val homeSections: List<HomeSection> = listOf(
 
 private const val OWN_ROWS_DELAY_MS = 1500L
 
+/** The phone's own music is read, and what goes with it asked for, once the start is well over. */
+private const val PHONE_DELAY_MS = 6000L
+
 @Composable
 fun HomeScreen(model: AppModel, player: PlayerController, state: PlayerState, list: LazyListState) {
     val home by model.home.collectAsState()
@@ -192,7 +195,7 @@ fun HomeScreen(model: AppModel, player: PlayerController, state: PlayerState, li
     LaunchedEffect(here) {
         val music = model.services.phone
         if (!here || !music.mayReadSongs) return@LaunchedEffect
-        delay(OWN_ROWS_DELAY_MS)
+        delay(PHONE_DELAY_MS)
         if (!music.shelf.value.ready) music.refresh()
         music.pick()
     }

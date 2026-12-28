@@ -1,5 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui.np
 
+import io.github.grapedjuice.ytmrs.ui.video.watchPlaying
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
@@ -323,6 +324,8 @@ private suspend fun PointerInputScope.playerDrags(ui: Ui, geo: PlayerGeometry, l
         },
         onEnd = { _, v ->
             val up = -v.y
+            // Open already and pulled up further: over to the song's video.
+            if (wasOpen && start > 0.99f && !last.isNaN() && last < -VIDEO_PULL.toPx() && ui.np.value > 0.97f) ui.watchPlaying()
             ui.letGoNowPlaying(opensFrom(ui.np.value, start, wasOpen, up / density), up / geo.travel)
         },
     )
@@ -369,6 +372,9 @@ private fun rememberKept(loaded: Boolean, idle: () -> Boolean): Boolean {
     }
     return kept && loaded
 }
+
+/** How far the open player is pulled up to go over to the video. */
+private val VIDEO_PULL = 70.dp
 
 /** The app has started and drawn its first page by then. */
 private const val KEEP_AFTER_MS = 1500L

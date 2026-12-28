@@ -1,5 +1,7 @@
 package io.github.grapedjuice.ytmrs.ui.np
 
+import io.github.grapedjuice.ytmrs.ui.video.watchPlaying
+import io.github.grapedjuice.ytmrs.ui.phone.PhoneIcons
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
@@ -128,6 +130,7 @@ internal fun TopBar(state: PlayerState, ui: Ui, queue: QueueView) {
             }
         }
         val current = queue.current
+        if (computer == null && !jam.active) PlayerIcon(PhoneIcons.Video, stringResource(R.string.watch_video), 44.dp, 24.dp, enabled = current != null) { ui.watchPlaying() }
         val sleep by ui.player.sleep.collectAsState()
         val ownSound by YtmServices.get(LocalContext.current).soundMemory.own.collectAsState()
         val on = running(sleep != Sleep.Off, jam.active, ownSound, empty = current == null, away = computer != null).map { stringResource(it.words) }

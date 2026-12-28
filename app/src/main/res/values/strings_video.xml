@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mode_music">Music</string>
-    <string name="mode_video">Video</string>
-    <string name="video_home">Home</string>
+    <string name="nav_videos">Videos</string>
+    <string name="video_looking">Looking for the video…</string>
+    <string name="video_not_now">Not while in a jam or playing on a computer</string>
     <string name="video_watched">Watched</string>
-    <string name="video_phone">On phone</string>
     <string name="video_search">Search videos</string>
     <string name="video_for_you">For you</string>
     <string name="video_t_music">Music</string>
@@ -23,6 +22,5 @@
     <string name="video_no_history">Nothing in your YouTube history</string>
     <string name="video_no_history_body">It may be paused or cleared in your Google account, or belong to another channel.</string>
     <string name="video_clear">Clear watched videos</string>
-    <string name="video_fullscreen">Full screen</string>
     <string name="video_live">Live</string>
 </resources>

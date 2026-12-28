@@ -106,13 +106,6 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             tools:ignore="DiscouragedApi" />
-        <!-- A video in full screen, either way up. -->
-        <activity
-            android:name=".VideoActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:exported="false"
-            android:screenOrientation="fullUser"
-            tools:ignore="DiscouragedApi" />
         <!-- A video being watched, with what to watch next under it; it goes on in a small window. -->
         <activity
             android:name=".WatchActivity"
@@ -122,6 +115,15 @@
             android:screenOrientation="fullUser"
             android:supportsPictureInPicture="true"
             tools:ignore="DiscouragedApi" />
+        <!-- Plays the videos, also with the screen off. Only the app and the system's media controls use it. -->
+        <service
+            android:name=".VideoService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
         <!-- Covers for the car and the system's media controls, which take none from the web. Only they may read them. -->
         <provider
             android:name=".CoverProvider"

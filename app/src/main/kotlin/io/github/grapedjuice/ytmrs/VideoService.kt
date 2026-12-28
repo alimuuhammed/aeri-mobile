@@ -1,0 +1,133 @@
+package io.github.grapedjuice.ytmrs
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import io.github.grapedjuice.ytmrs.innertube.PlayerClient
+import io.github.grapedjuice.ytmrs.innertube.Video
+import io.github.grapedjuice.ytmrs.player.PhoneVideo
+import io.github.grapedjuice.ytmrs.player.YtmServices
+import io.github.grapedjuice.ytmrs.ui.video.VideoModel
+import kotlinx.coroutines.runBlocking
+import java.io.IOException
+
+/**
+ * Plays the videos. It outlives the screen they are watched on: with that gone, or the phone's own
+ * screen off, the sound goes on, with its controls in the notification and on the lock screen.
+ */
+@OptIn(UnstableApi::class)
+class VideoService : MediaSessionService() {
+    private var session: MediaSession? = null
+
+    /** The video that was tried once more, with a fresh address. */
+    private var triedAgain: String? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).setNotificationId(NOTICE).setChannelId("video").setChannelName(R.string.nav_videos).build()
+                .apply { setSmallIcon(io.github.grapedjuice.ytmrs.player.R.drawable.ic_playback) },
+        )
+        val services = YtmServices.get(this)
+        val videos = VideoModel.get(this)
+        val network = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(services.http).setUserAgent(PlayerClient.VISIONOS_UA))
+        // A video's address is looked up only as it is about to load: it would not keep in a long queue.
+        val found = ResolvingDataSource.Factory(network) { spec ->
+            if (spec.uri.scheme != SCHEME) return@Factory spec
+            val id = spec.uri.schemeSpecificPart
+            val address = try {
+                runBlocking { videos.address(id) }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("stopped", e)
+            }
+            spec.withUri(address.toUri())
+        }
+        val player = ExoPlayer.Builder(this, DefaultMediaSourceFactory(found))
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            // It starts as soon as there is a little of it.
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 700, 1_500).build())
+            .build()
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                mediaItem?.toVideo()?.let(videos::noteWatched)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val id = player.currentMediaItem?.mediaId ?: return
+                if (triedAgain == id) return
+                // An address goes stale, or was refused: once more with another one.
+                triedAgain = id
+                videos.forgetAddress(id)
+                player.prepare()
+            }
+        })
+        val open = PendingIntent.getActivity(this, 0, Intent(this, WatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        session = MediaSession.Builder(this, player).setId("video").setSessionActivity(open).setCallback(Rebuild).build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        pauseAllPlayersAndStopSelf()
+    }
+
+    override fun onDestroy() {
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+
+    /** What the screen asks for comes without its address: it is put back here. */
+    private object Rebuild : MediaSession.Callback {
+        override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
+            Futures.immediateFuture(mediaItems.mapTo(ArrayList()) { item ->
+                val phone = item.mediaId.removePrefix(PHONE).takeIf { it != item.mediaId }?.toLongOrNull()
+                if (phone != null) item.buildUpon().setUri(PhoneVideo(phone, "", 0).uri).build()
+                else item.buildUpon().setUri(Uri.fromParts(SCHEME, item.mediaId, null)).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+            })
+    }
+
+    companion object {
+        private const val SCHEME = "ytvideo"
+        private const val NOTICE = 7301
+
+        /** Before the number of a video on the phone, in its id. */
+        const val PHONE = "file:"
+    }
+}
+
+/** What the player is given for [this], and what the lock screen shows of it. */
+internal fun Video.toItem(): MediaItem = MediaItem.Builder().setMediaId(id).setMediaMetadata(
+    MediaMetadata.Builder().setTitle(title).setArtist(channel)
+        .setArtworkUri(if (id.startsWith(VideoService.PHONE)) null else "https://i.ytimg.com/vi/$id/hqdefault.jpg".toUri())
+        .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO).setIsPlayable(true).setIsBrowsable(false).build(),
+).build()
+
+internal fun MediaItem.toVideo(): Video = Video(mediaId, mediaMetadata.title?.toString().orEmpty(), mediaMetadata.artist?.toString().orEmpty())

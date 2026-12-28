@@ -11,7 +11,7 @@
     <string name="phone_playlist">Playlist</string>
     <string name="phone_list_sub">%1$s · %2$s</string>
     <string name="phone_ask_title">Play the music you already have</string>
-    <string name="phone_ask_body">Aeri lists your songs and playlists here and suggests music like them.</string>
+    <string name="phone_ask_body">ميديا تيوب lists your songs and playlists here and suggests music like them.</string>
     <string name="phone_ask_videos_title">Watch your videos here</string>
     <string name="phone_allow">Allow</string>
     <string name="phone_no_songs">No music on this phone</string>

@@ -1,5 +1,9 @@
 package io.github.grapedjuice.ytmrs.ui.np
 
+import io.github.grapedjuice.ytmrs.ui.video.playingSong
+import io.github.grapedjuice.ytmrs.ui.video.VideoModel
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.foundation.layout.Column
@@ -87,6 +91,11 @@ internal fun NowPlayingLayer(ui: Ui, state: PlayerState, queue: QueueView, geo: 
         )
         val song = rememberSongLyrics(ui, queue, up = awake)
         if (awake) LyricsAhead(song, windowWidth())
+        // The song's video is looked up while the player is open, so that a pull up opens it at once.
+        if (awake) LaunchedEffect(state.mediaId) {
+            delay(WARM_AFTER_MS)
+            if (ui.nowPlayingOpen && state.computer == null) ui.playingSong()?.let { VideoModel.get(ui.context).warm(it) }
+        }
         val lyr = ui.lyr
         GlassOver(under) { Column(
             Modifier.fillMaxSize()
@@ -191,6 +200,8 @@ internal fun LyricsOver(fade: LyricsFade, layer: @Composable () -> Modifier, con
     val there by remember(fade) { derivedStateOf { fade.isOpen || fade.amount.value > UNSEEN } }
     if (there) Box(layer()) { content() }
 }
+
+private const val WARM_AFTER_MS = 1200L
 
 /** The room the cover always has around it, over and under together. */
 private val COVER_AIR = 40.dp

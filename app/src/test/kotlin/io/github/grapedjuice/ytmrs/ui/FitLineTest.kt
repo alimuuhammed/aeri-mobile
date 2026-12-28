@@ -33,22 +33,22 @@ class FitLineTest {
 
     @Test
     fun `the tabs' names keep their size where the nav has room for them`() {
-        assertEquals(13.5.dp, navLabelSize(48.dp, 13.5.dp, 336.dp))
-        assertEquals(20.dp, navLabelSize(79.dp, 20.dp, 336.dp))
+        assertEquals(13.5.dp, navLabelSize(48.dp, 13.5.dp, 336.dp, tabs = 3))
+        assertEquals(20.dp, navLabelSize(79.dp, 20.dp, 336.dp, tabs = 3))
     }
 
     @Test
     fun `smaller names stay clear of the nav's edge, and are never too small to read`() {
         for (room in listOf(312.dp, 336.dp, 354.dp, 388.dp)) for (name in 98..125) {
-            val size = navLabelSize(name.dp, 27.dp, room)
+            val size = navLabelSize(name.dp, 27.dp, room, tabs = 3)
             assertTrue("$room $name", size < 27.dp && size >= LEAST_TEXT)
             // The selected name ends 15 past its third's middle and half its own width: 7 short of that third's end.
             val third = (room - 8.dp) / 3
             val left = third / 2 - 15.dp - name.dp * (size / 27.dp) / 2
             assertTrue("$room $name: $left", left >= 6.99.dp)
         }
-        assertEquals(LEAST_TEXT, navLabelSize(300.dp, 27.dp, 312.dp))
+        assertEquals(LEAST_TEXT, navLabelSize(300.dp, 27.dp, 312.dp, tabs = 3))
         // Set smaller than that by the phone, they stay as they are.
-        assertEquals(11.dp, navLabelSize(200.dp, 11.dp, 312.dp))
+        assertEquals(11.dp, navLabelSize(200.dp, 11.dp, 312.dp, tabs = 3))
     }
 }

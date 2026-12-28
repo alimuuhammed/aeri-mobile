@@ -37,22 +37,22 @@ internal object Sideways {
 
 /** The three tabs' pill as plain numbers: it is at 0 under the first tab and at 2 under the last, and between them on its way. */
 internal object TabSlide {
-    private const val TABS = 3
-    private const val LAST = TABS - 1f
+    private const val TABS = 4
 
     /** How far from the left the pill's middle is at [p], in a bar [width] wide with a rim of [pad]. */
-    fun middle(p: Float, width: Float, pad: Float, rtl: Boolean): Float = Sideways.x((p + 0.5f) / TABS, width, pad, rtl)
+    fun middle(p: Float, width: Float, pad: Float, rtl: Boolean, tabs: Int = TABS): Float = Sideways.x((p + 0.5f) / tabs, width, pad, rtl)
 
     /** Where the pill is once a finger has dragged it [dx] to the right from [from], a tab being [third] wide: a little past the ends at most. */
-    fun dragged(from: Float, dx: Float, third: Float, rtl: Boolean): Float {
+    fun dragged(from: Float, dx: Float, third: Float, rtl: Boolean, tabs: Int = TABS): Float {
+        val last = tabs - 1f
         val p = from + Sideways.along(dx, rtl) / third
         return when {
             p < 0f -> p * 0.3f
-            p > LAST -> LAST + (p - LAST) * 0.3f
+            p > last -> last + (p - last) * 0.3f
             else -> p
         }
     }
 
     /** The tab it settles on, let go of at [p] with [speed] (tabs a second toward the last). */
-    fun landing(p: Float, speed: Float): Int = (p + speed * 0.08f).roundToInt().coerceIn(0, TABS - 1)
+    fun landing(p: Float, speed: Float, tabs: Int = TABS): Int = (p + speed * 0.08f).roundToInt().coerceIn(0, tabs - 1)
 }

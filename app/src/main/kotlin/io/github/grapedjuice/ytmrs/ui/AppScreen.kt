@@ -1,8 +1,5 @@
 package io.github.grapedjuice.ytmrs.ui
 
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.map
-import io.github.grapedjuice.ytmrs.ui.video.VideoScreen
 import io.github.grapedjuice.ytmrs.ui.video.VideoModel
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.activity.BackEventCompat
@@ -100,7 +97,7 @@ import io.github.grapedjuice.ytmrs.ui.steps.LocalStepsPage
 import io.github.grapedjuice.ytmrs.ui.steps.Spot
 import io.github.grapedjuice.ytmrs.ui.steps.stepSpot
 
-enum class Tab { Home, Search, Library }
+enum class Tab { Home, Videos, Search, Library }
 
 /** How tall the floating dock (mini player, nav pill and the gaps and inset under them) is, as measured. */
 private val LocalDockHeight = compositionLocalOf { 0.dp }
@@ -201,18 +198,7 @@ internal fun rememberCoverColors(cover: Any?): Pair<CoverColors?, Boolean> {
 @Composable
 fun AppScreen(model: AppModel, player: PlayerController) {
     val state by player.state.collectAsState()
-    val videos = VideoModel.get(LocalContext.current)
-    val showVideos by videos.on.collectAsState()
-    // What was opened from outside is music's: a link, a jam, a shortcut, an update.
-    LaunchedEffect(showVideos) {
-        if (!showVideos) return@LaunchedEffect
-        merge(
-            model.openLink.map { it != null }, model.jamLink.map { it != null }, model.shortcut.map { it != null },
-            model.openUpdates, model.openReleases, model.openRecognize,
-        ).first { it }
-        videos.show(false)
-    }
-    AppLook(model, state) { if (showVideos) VideoScreen(model, videos) else AppContent(model, player, state) }
+    AppLook(model, state) { AppContent(model, player, state) }
 }
 
 /** What every screen of the app is drawn with: the playing cover's colors, the motion and touch settings, and what is hidden. */
@@ -433,6 +419,7 @@ private fun AppContent(model: AppModel, player: PlayerController, state: PlayerS
                             scope.launch {
                                 when (t) {
                                     Tab.Home -> homeList.animateScrollToItem(0)
+                                    Tab.Videos -> VideoModel.get(ui.context).list.animateScrollToItem(0)
                                     Tab.Search -> searchList.animateScrollToItem(0)
                                     Tab.Library -> libraryList.animateScrollToItem(0)
                                 }
