@@ -48,4 +48,4 @@ private fun AboutPage(model: AppModel) {
 }
 
 /** This app's own code. */
-private const val REPO = "https://github.com/grapedjuice/aeri-mobile"
+private const val REPO = "https://github.com/alimuuhammed/aeri-mobile"

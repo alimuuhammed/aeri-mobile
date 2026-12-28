@@ -179,6 +179,8 @@ class LyricsProxy(
     /** The song's lyrics; nothing, and not clean, when the proxy cannot answer. Throws when it refuses the request. */
     suspend fun fetch(q: LyricsQuery): Got {
         val none = Got(emptyList(), false)
+        // Aeri's own proxy is for official Aeri releases only, so a build without a key leaves it alone.
+        if (url == URL && access == null) return none
         if (keyRefused || clock() < quietUntil) return none
         val form = FormBody.Builder().apply { for ((k, v) in LyricsStream.form(q)) add(k, v) }.build()
         val address = url.toHttpUrl().newBuilder().addPathSegments("v2/lyrics").build()

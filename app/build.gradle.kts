@@ -120,7 +120,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.aerimusic.android"
+        applicationId = "io.github.alimuuhammed.aeri"
         minSdk = 26
         targetSdk = 37
         versionCode = appVersionCode
