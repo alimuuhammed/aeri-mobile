@@ -241,7 +241,7 @@ class WatchActivity : ComponentActivity() {
                 if (failed && !small) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(stringResource(R.string.video_failed), color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
-                        PillButton(stringResource(R.string.try_again), onClick = { video?.let { open(it) } })
+                        PillButton(stringResource(R.string.retry), onClick = { video?.let { open(it) } })
                     }
                 }
             }

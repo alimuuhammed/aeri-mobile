@@ -145,7 +145,7 @@ private fun Front(videos: VideoModel, query: String?, open: (Video) -> Unit) {
             failed != null -> item(key = "failed") {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(failed), color = Ytm.dim, fontSize = 14.5.sp)
-                    PillButton(stringResource(R.string.try_again), onClick = videos::load)
+                    PillButton(stringResource(R.string.retry), onClick = videos::load)
                 }
             }
             feed.videos.isEmpty() -> item(key = "none") { EmptyPage(PhoneIcons.Video, stringResource(R.string.video_nothing)) }
