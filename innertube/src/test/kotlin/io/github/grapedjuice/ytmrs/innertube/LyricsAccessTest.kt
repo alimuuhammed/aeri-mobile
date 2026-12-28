@@ -144,15 +144,13 @@ class LyricsAccessTest {
         assertFalse(asked.followsRedirects)
     }
 
+    /** The proxy is for official Aeri releases alone, and this fork has no key: it never asks. */
     @Test
-    fun aBuildWithoutAKeyAsksAsBeforeWithoutTheHeaders() = runBlocking<Unit> {
-        for (status in listOf(200, 401, 403)) {
-            val net = Net(status)
-            val proxy = asking(net, access = null)
-            repeat(2) { proxy.fetch(q) }
-            assertEquals(2, net.asked.size, "$status")
-            assertTrue(net.asked.all { it.request.url.toString() == LyricsAccess.STREAM && it.aeri.isEmpty() && it.followsRedirects }, "$status")
-        }
+    fun aBuildWithoutAKeyLeavesTheProxyAlone() = runBlocking<Unit> {
+        val net = Net(200)
+        val got = asking(net, access = null).fetch(q)
+        assertTrue(got.sources.isEmpty() && !got.clean)
+        assertTrue(net.asked.isEmpty())
     }
 
     @Test
