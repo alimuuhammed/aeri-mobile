@@ -34,8 +34,8 @@ data class Track(
     /** When an episode came out, in YouTube's words ("Aug 19", "2d ago"). Only from a list of episodes, and not kept: it is said anew each time. */
     val published: String? = null,
 ) {
-    /** One of the account's own uploads. */
-    val uploaded: Boolean get() = uploadEntity != null || Uploads.uploaded(album?.id) || artists.any { Uploads.uploaded(it.id) }
+    /** One of the account's own uploads, or a file on this phone: either way nobody else can play it. */
+    val uploaded: Boolean get() = onPhone || uploadEntity != null || Uploads.uploaded(album?.id) || artists.any { Uploads.uploaded(it.id) }
 
     val artistLine: String get() = artists.joinToString(", ") { it.name }
 }

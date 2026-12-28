@@ -22,6 +22,7 @@ import io.github.grapedjuice.ytmrs.cast.CastSource
 import io.github.grapedjuice.ytmrs.cast.CastUnavailableException
 import io.github.grapedjuice.ytmrs.innertube.Resolved
 import io.github.grapedjuice.ytmrs.innertube.Track
+import io.github.grapedjuice.ytmrs.innertube.onPhone
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
@@ -51,6 +52,8 @@ internal class CastSongs(private val services: YtmServices) : CastSource {
 
     override fun open(mediaId: String): CastSong {
         val track = track(mediaId)
+        // Only this phone has the file, and it is not one the speaker is sent.
+        if (track.onPhone) throw CastUnavailableException("a file on the phone")
         services.offline.playable(mediaId)?.let { return offline(it) }
         val found: Resolved = find {
             services.songCache.ready()
@@ -76,6 +79,8 @@ internal class CastSongs(private val services: YtmServices) : CastSource {
 
     override fun openAac(mediaId: String): CastSong {
         val track = track(mediaId)
+        // Only this phone has the file, and it is not one the speaker is sent.
+        if (track.onPhone) throw CastUnavailableException("a file on the phone")
         services.offline.playable(mediaId)?.let { d ->
             if (d.mime?.let(CastMime::bare) == CastFormats.AAC_MIME) return offline(d)
         }

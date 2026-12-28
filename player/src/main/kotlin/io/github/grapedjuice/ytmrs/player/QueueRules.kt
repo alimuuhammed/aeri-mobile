@@ -93,7 +93,7 @@ internal class QueueRules(private val services: YtmServices, private val main: H
         val seed = player.currentMediaItem?.takeUnless { it.episode }?.mediaId ?: return
         mixJob = scope.launch {
             val tracks = try {
-                services.api.radio(seed)
+                services.radio(seed)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

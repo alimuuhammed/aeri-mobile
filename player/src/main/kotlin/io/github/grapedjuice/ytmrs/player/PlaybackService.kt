@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
+import io.github.grapedjuice.ytmrs.innertube.onPhone
 
 /**
  * Owns the player. Running as a media library service gives background play, the media
@@ -599,7 +600,7 @@ class PlaybackService : MediaLibraryService() {
         radioTriedAt = android.os.SystemClock.elapsedRealtime()
         radioJob = scope.launch {
             val tracks = try {
-                services.api.radio(seed)
+                services.radio(seed)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -717,7 +718,7 @@ class PlaybackService : MediaLibraryService() {
         private fun stopped(index: Int, refusal: Refused?) {
             // The music is on a computer: what fails here is for whoever moves it to say.
             if (services.link.now.value.picked != null) return
-            val uploaded = player.getMediaItemAt(index).toTrack().uploaded
+            val uploaded = player.getMediaItemAt(index).toTrack().let { it.uploaded && !it.onPhone }
             services.stops.stopped(StopReason.of(online(), refusal, signedIn = services.api.account != null, uploaded))
         }
 
@@ -728,7 +729,7 @@ class PlaybackService : MediaLibraryService() {
             val id = next.mediaId
             return BotCheck.goesOn(
                 signedIn = services.api.account != null,
-                onPhone = services.offline.states.value[id]?.status == DownloadStatus.Done || id in services.songCache.playable.value,
+                onPhone = services.offline.states.value[id]?.status == DownloadStatus.Done || id in services.songCache.playable.value || next.toTrack().onPhone,
                 source = services.audio.mayHave(next.toTrack()),
                 jam = services.jam.active,
             )

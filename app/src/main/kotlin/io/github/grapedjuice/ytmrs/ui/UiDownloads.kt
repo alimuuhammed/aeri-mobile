@@ -4,6 +4,7 @@ import io.github.grapedjuice.ytmrs.R
 import io.github.grapedjuice.ytmrs.innertube.Card
 import io.github.grapedjuice.ytmrs.innertube.Thumb
 import io.github.grapedjuice.ytmrs.innertube.Track
+import io.github.grapedjuice.ytmrs.innertube.onPhone
 import io.github.grapedjuice.ytmrs.innertube.coverUrl
 import io.github.grapedjuice.ytmrs.player.DownloadStatus
 import kotlinx.coroutines.launch
@@ -20,7 +21,7 @@ const val BIG_DOWNLOAD = 100
 fun Ui.download(tracks: List<Track>, listId: String? = null, name: String? = null, about: Card? = null) {
     val states = offline.states.value
     val signedIn = library.signedIn
-    val wanted = tracks.filter { states[it.id]?.status != DownloadStatus.Done }.distinctBy { it.id }
+    val wanted = tracks.filter { !it.onPhone && states[it.id]?.status != DownloadStatus.Done }.distinctBy { it.id }
     val todo = wanted.filter { signedIn || !it.uploaded }
     if (todo.size < wanted.size) toast(string(R.string.upload_download_needs_sign_in))
     // A list with no songs has nothing to show later.

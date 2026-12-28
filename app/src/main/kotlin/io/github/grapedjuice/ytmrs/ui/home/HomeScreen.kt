@@ -178,7 +178,8 @@ fun HomeScreen(model: AppModel, player: PlayerController, state: PlayerState, li
     // The pins belong to Home itself, not to a mood's feed.
     val setup = remember(saved, mood) { if (mood) saved.copy(pins = emptyList()) else saved }
     val made by model.ownRows.own.collectAsState()
-    val own = remember(made, filter, mood) { if (mood) Own() else made.by(filter) }
+    val phone by model.services.phone.picks.collectAsState()
+    val own = remember(made, phone, filter, mood) { if (mood) Own() else made.copy(phone = phone.map { it.asCard() }).by(filter) }
     // Looked at a moment after the feed came or could not, and again after a song was heard.
     val plays by model.services.listening.changes.collectAsState()
     val here = home !is Load.Loading
@@ -186,6 +187,14 @@ fun HomeScreen(model: AppModel, player: PlayerController, state: PlayerState, li
         if (!here) return@LaunchedEffect
         delay(OWN_ROWS_DELAY_MS)
         model.ownRows.refresh()
+    }
+    // Only read once the listener allowed it, on the page of the phone's music.
+    LaunchedEffect(here) {
+        val music = model.services.phone
+        if (!here || !music.mayReadSongs) return@LaunchedEffect
+        delay(OWN_ROWS_DELAY_MS)
+        if (!music.shelf.value.ready) music.refresh()
+        music.pick()
     }
     val chart by model.topSongs.top.collectAsState()
     val top = remember(chart, filter, mood) { if (mood) TopSongs() else chart.by(filter) }

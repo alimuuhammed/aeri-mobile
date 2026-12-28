@@ -136,6 +136,14 @@ class StreamResolver(
         return false
     }
 
+    /** Where [videoId]'s picture and sound are to be watched: signed out first, then as the account when it is refused that way. */
+    suspend fun videoPlaylist(videoId: String): String = try {
+        players.videoPlaylist(videoId, api.visitorData())
+    } catch (e: Refused) {
+        val session = api.account ?: throw e
+        players.videoPlaylist(videoId, api.visitorData(), session)
+    }
+
     /** The stream for [videoId]; an [uploaded] song (the account's own) is asked for as the account only. */
     suspend fun resolve(videoId: String, uploaded: Boolean = false): Resolved = resolve(videoId, wantNow(), hls = true, uploaded)
 

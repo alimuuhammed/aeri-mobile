@@ -33,6 +33,8 @@ class NavSaveTest {
         Route.History,
         Route.Stats,
         Route.Forgotten,
+        Route.Phone,
+        Route.PhoneSongs("folder:/storage/emulated/0/Music"),
         Route.FollowedReleases,
         Route.Recap(2026),
         Route.Import,

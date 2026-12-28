@@ -36,6 +36,9 @@ internal val forgottenSection = HomeSection { feed ->
     row(feed, "forgotten", R.string.forgotten_favorites, feed.own.forgotten.take(FORGOTTEN_SHOWN).map { it.asCard() }) { Route.Forgotten }
 }
 
+/** Songs that go with the music on the phone. */
+internal val fromPhoneSection = HomeSection { feed -> row(feed, "from phone", R.string.phone_picks, feed.own.phone) { Route.Phone } }
+
 /** Songs and releases not played yet, by the artists heard lately. */
 internal val fromArtistsSection = HomeSection { feed -> row(feed, "from artists", R.string.from_your_artists, feed.own.artists) { title -> Route.Cards(title, feed.own.artists) } }
 

@@ -15,6 +15,12 @@
     <!-- The app updates itself from its GitHub releases; from Android 12 on without asking again each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- The phone's own music and videos; each is asked for when its page is opened. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <application>
         <!-- Anything may connect to it; what it may then do is decided there (SessionButtons.onConnect).

@@ -29,11 +29,15 @@ internal data class Own(
     val forgotten: List<Track> = emptyList(),
     /** What there is by the artists heard lately that was not played yet. */
     val artists: List<Card> = emptyList(),
+    /** Songs that go with the music on the phone. */
+    val phone: List<Card> = emptyList(),
     /** The history was looked at. */
     val ready: Boolean = false,
 ) {
     /** Without what [f] leaves out or dims. */
-    fun by(f: ContentFilter): Own = copy(forgotten = f.tracks(forgotten).filterNot(f::dims), artists = artists.filter { f.offers(it) && (it.target as? Target.Song)?.let { s -> f.dims(s.track) } != true })
+    fun by(f: ContentFilter): Own = copy(forgotten = f.tracks(forgotten).filterNot(f::dims), artists = artists.by(f), phone = phone.by(f))
+
+    private fun List<Card>.by(f: ContentFilter) = filter { f.offers(it) && (it.target as? Target.Song)?.let { s -> f.dims(s.track) } != true }
 }
 
 internal class OwnRows(private val services: YtmServices) {

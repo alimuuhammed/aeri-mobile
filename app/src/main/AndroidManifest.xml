@@ -106,6 +106,13 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             tools:ignore="DiscouragedApi" />
+        <!-- A video in full screen, either way up. -->
+        <activity
+            android:name=".VideoActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            tools:ignore="DiscouragedApi" />
         <!-- Covers for the car and the system's media controls, which take none from the web. Only they may read them. -->
         <provider
             android:name=".CoverProvider"

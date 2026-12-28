@@ -8,6 +8,7 @@ import io.github.grapedjuice.ytmrs.innertube.HistoryShelf
 import io.github.grapedjuice.ytmrs.innertube.Dedupe
 import io.github.grapedjuice.ytmrs.innertube.Podcasts
 import io.github.grapedjuice.ytmrs.innertube.Track
+import io.github.grapedjuice.ytmrs.innertube.onPhone
 import io.github.grapedjuice.ytmrs.innertube.savedPodcasts
 import io.github.grapedjuice.ytmrs.player.Uploader
 import io.github.grapedjuice.ytmrs.player.YtmServices
@@ -386,6 +387,7 @@ class LibraryModel(
             done(app.getString(if (added) R.string.toast_added_to_playlist else R.string.toast_already_in_playlist, to.name))
             return
         }
+        if (t.onPhone) return done(app.getString(R.string.phone_account_playlist))
         scope.launch {
             try {
                 val how = if (duplicate != null) Dedupe.Check else Dedupe.Drop
@@ -408,6 +410,7 @@ class LibraryModel(
     fun addAll(to: List<PlaylistChoice>, tracks: List<Track>, done: (String) -> Unit) {
         val songs = tracks.distinctBy { it.id }
         if (to.isEmpty() || songs.isEmpty()) return
+        val theirs = songs.filterNot { it.onPhone }
         scope.launch {
             var took = 0
             var added = 0
@@ -415,11 +418,14 @@ class LibraryModel(
             for (p in to) {
                 val n = if (p.local) {
                     playlists.addAll(p.id, songs)
+                } else if (theirs.isEmpty()) {
+                    why = R.string.phone_account_playlist
+                    0
                 } else {
                     try {
                         // YouTube Music does not say how many it had.
-                        io { api.addToPlaylist(p.id, songs.map { it.id }, Dedupe.Drop) }
-                        songs.size
+                        io { api.addToPlaylist(p.id, theirs.map { it.id }, Dedupe.Drop) }
+                        theirs.size
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

@@ -96,7 +96,7 @@ internal class RadioRefill(private val services: YtmServices, private val main: 
         asked = seed
         job = scope.launch {
             val radio = try {
-                services.api.radio(seed)
+                services.radio(seed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

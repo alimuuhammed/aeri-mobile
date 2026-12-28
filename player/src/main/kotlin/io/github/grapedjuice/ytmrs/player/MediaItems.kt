@@ -133,6 +133,7 @@ fun MediaItem.toTrack(): Track {
 /** One of the account's own uploads: private, so the others in a jam could not play it. */
 val MediaItem.uploaded: Boolean
     get() {
+        if (io.github.grapedjuice.ytmrs.innertube.PhoneId.media(mediaId) != null) return true
         val x = mediaMetadata.extras ?: return false
         return x.getString(EXTRA_UPLOAD) != null || io.github.grapedjuice.ytmrs.innertube.Uploads.uploaded(x.getString(EXTRA_ALBUM_ID)) ||
             artistIds.any { io.github.grapedjuice.ytmrs.innertube.Uploads.uploaded(it.takeIf(String::isNotEmpty)) }

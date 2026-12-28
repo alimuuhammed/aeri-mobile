@@ -58,6 +58,9 @@ sealed interface Route {
     data object FollowedReleases : Route
     /** Bringing playlists in from other services. */
     data object Import : Route
+    /** The phone's own music and videos, and one of its lists. */
+    data object Phone : Route
+    data class PhoneSongs(val id: String) : Route
     /** A playlist kept on the phone. */
     data class LocalPlaylist(val id: String) : Route
     data class Settings(val page: SettingsPage = SettingsPage.Root) : Route
@@ -304,6 +307,8 @@ internal object RouteCodec {
         Route.FollowedReleases -> obj("followed-releases") {}
         is Route.Recap -> obj("recap") { put("year", r.year) }
         Route.Import -> obj("import") {}
+        Route.Phone -> obj("phone") {}
+        is Route.PhoneSongs -> obj("phone-songs") { put("id", r.id) }
         is Route.LocalPlaylist -> obj("local") { put("id", r.id) }
         is Route.Settings -> obj("settings") { put("page", r.page.name) }
         is Route.LicenseText -> obj("license") { put("id", r.id); put("title", r.title) }
@@ -331,6 +336,8 @@ internal object RouteCodec {
             "followed-releases" -> Route.FollowedReleases
             "recap" -> Route.Recap(o["year"]!!.jsonPrimitive.int)
             "import" -> Route.Import
+            "phone" -> Route.Phone
+            "phone-songs" -> Route.PhoneSongs(o.str("id")!!)
             "local" -> Route.LocalPlaylist(o.str("id")!!)
             "settings" -> Route.Settings(SettingsPage.named(o.str("page")!!))
             "license" -> Route.LicenseText(o.str("id")!!, o.str("title")!!)

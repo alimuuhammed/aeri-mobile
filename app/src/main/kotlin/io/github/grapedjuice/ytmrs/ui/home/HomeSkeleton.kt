@@ -43,7 +43,7 @@ internal fun HomeSkeleton(chips: Boolean, parts: List<PartKind>) = Skeleton {
             PartKind.Dial -> DialBones()
             PartKind.Followed -> CoverBones(112.dp, round = true)
             PartKind.TopSongs -> RowBones(TopSongs.SHOWN, lead = 54.dp, shape = Ytm.corners.thumb(14))
-            PartKind.Mixes, PartKind.Forgotten, PartKind.Artists, PartKind.Shelf -> CoverBones(144.dp)
+            PartKind.Mixes, PartKind.Forgotten, PartKind.Phone, PartKind.Artists, PartKind.Shelf -> CoverBones(144.dp)
         }
     }
 }

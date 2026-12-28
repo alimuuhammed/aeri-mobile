@@ -78,6 +78,7 @@ import io.github.grapedjuice.ytmrs.player.PlayerState
 import io.github.grapedjuice.ytmrs.player.PlaySource
 import io.github.grapedjuice.ytmrs.player.SourceKind
 import io.github.grapedjuice.ytmrs.ui.glass.underGlass
+import io.github.grapedjuice.ytmrs.ui.phone.PhoneArt
 import io.github.grapedjuice.ytmrs.ui.transfer.exportAction
 import kotlinx.coroutines.flow.first
 
@@ -444,6 +445,9 @@ private fun BoxScope.Library(model: AppModel, state: PlayerState, list: LazyList
                             ) { ui.go(Route.History) },
                         )
                     }
+                    if (matches(ui.string(R.string.phone_music))) {
+                        add(LibItem("phone", ui.string(R.string.phone_music), ui.string(R.string.auto_playlist), emptyList(), art = { m -> PhoneArt(m) }) { ui.go(Route.Phone) })
+                    }
                     if (signedIn || LibChip.Playlists in shown.off) {
                         val cards = (playlistsLoad as? Load.Ready)?.value.orEmpty().filter { matches(it.title, it.detail) }
                         // "Liked Music" is the card above.
@@ -603,7 +607,7 @@ private class RowNames {
     fun at(item: Int): String? = names.getOrNull(item - first)
 
     private companion object {
-        val OWN = setOf("new", "liked", "history")
+        val OWN = setOf("new", "liked", "history", "phone")
     }
 }
 

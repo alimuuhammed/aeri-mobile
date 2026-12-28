@@ -1,5 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,11 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.grapedjuice.ytmrs.R
+import io.github.grapedjuice.ytmrs.VideoActivity
 import io.github.grapedjuice.ytmrs.innertube.Track
 import io.github.grapedjuice.ytmrs.innertube.episode
+import io.github.grapedjuice.ytmrs.innertube.onPhone
 import io.github.grapedjuice.ytmrs.player.DownloadStatus
 import io.github.grapedjuice.ytmrs.ui.home.pinSongItem
 import io.github.grapedjuice.ytmrs.ui.np.PlayerMenuRows
+import io.github.grapedjuice.ytmrs.ui.phone.PhoneIcons
 import kotlin.math.roundToInt
 
 /**
@@ -68,13 +72,16 @@ internal val songMenuItems: List<SongMenuItem> = listOf(
             ui.toast(ui.string(R.string.toast_radio, track.title))
         }
     },
+    SongMenuItem(85, MenuPart.Go, show = { _, track, _ -> !track.episode && (track.video || track.musicVideo || (track.artists.isNotEmpty() && track.duration != null)) }) { ui, track, _ ->
+        MenuItem(PhoneIcons.Video, stringResource(R.string.watch_video)) { ui.closeSheet(); ui.context.startActivity(VideoActivity.of(ui.context, track).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    },
     SongMenuItem(90, MenuPart.Away, show = { _, track, _ -> track.artists.isNotEmpty() && !track.episode }) { ui, track, _ ->
         MenuItem(Icons.Ban, stringResource(R.string.dont_recommend_artist)) { ui.closeSheet(); ui.banArtist(track) }
     },
     hideSongItem,
     hideArtistItem,
     selectSongItem,
-    SongMenuItem(100) { ui, track, _ -> DownloadMenuItem(ui, track) },
+    SongMenuItem(100, show = { _, track, _ -> !track.onPhone }) { ui, track, _ -> DownloadMenuItem(ui, track) },
     pinSongItem,
     SongMenuItem(110, MenuPart.Away, show = { ui, track, _ -> track.uploadEntity != null && ui.library.signedIn }) { ui, track, _ ->
         MenuItem(Icons.Trash, stringResource(R.string.delete_upload)) { ui.closeSheet(); ui.deleteUpload(track) }

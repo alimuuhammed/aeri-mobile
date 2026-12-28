@@ -195,6 +195,11 @@ class PlayerApi(private val api: InnerTube, private val clock: () -> Long = Syst
         return HlsAudio(master, mediaUrl, segments, duration, loudness(resp, aac), PlayerClient.VISIONOS_UA)
     }
 
+    /** The master HLS playlist of [videoId]: its picture in several sizes, with the sound. Fetched with [PlayerClient.VISIONOS_UA]. */
+    suspend fun videoPlaylist(videoId: String, visitorData: String, session: Session? = null): String =
+        player(videoId, PlayerClient.VISIONOS, visitorData, session)["streamingData"]["hlsManifestUrl"].str
+            ?: throw IOException("no HLS manifest in visionOS player response")
+
     private suspend fun getText(url: String): String {
         val req = Request.Builder().url(url).header("User-Agent", PlayerClient.VISIONOS_UA).build()
         return http.newCall(req).await(8_000).use { r ->

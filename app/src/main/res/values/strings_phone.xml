@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_music">Music on this phone</string>
+    <string name="phone_songs">Songs</string>
+    <string name="phone_lists">Playlists</string>
+    <string name="phone_videos">Videos</string>
+    <string name="phone_find">Find on this phone</string>
+    <string name="phone_picks">Picked from your phone\'s music</string>
+    <string name="phone_favorites">Phone favorites</string>
+    <string name="phone_folder">Folder</string>
+    <string name="phone_playlist">Playlist</string>
+    <string name="phone_list_sub">%1$s · %2$s</string>
+    <string name="phone_ask_title">Play the music you already have</string>
+    <string name="phone_ask_body">Aeri lists your songs and playlists here and suggests music like them.</string>
+    <string name="phone_ask_videos_title">Watch your videos here</string>
+    <string name="phone_allow">Allow</string>
+    <string name="phone_no_songs">No music on this phone</string>
+    <string name="phone_no_lists">No playlists found</string>
+    <string name="phone_no_lists_body">Some players keep their playlists to themselves. Export them there as M3U files, or put songs in folders.</string>
+    <string name="phone_no_videos">No videos on this phone</string>
+    <string name="phone_list_gone">This list is empty or gone</string>
+    <string name="phone_account_playlist">Songs on your phone can\'t go into an account playlist</string>
+    <string name="watch_video">Watch video</string>
+    <string name="video_none">No official video found for this song</string>
+    <string name="video_failed">This video can\'t be played</string>
+</resources>

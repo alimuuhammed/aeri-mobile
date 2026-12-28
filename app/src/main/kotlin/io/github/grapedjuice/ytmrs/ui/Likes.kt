@@ -1,7 +1,9 @@
 package io.github.grapedjuice.ytmrs.ui
 
 import android.content.Context
+import io.github.grapedjuice.ytmrs.innertube.PhoneId
 import io.github.grapedjuice.ytmrs.innertube.Track
+import io.github.grapedjuice.ytmrs.innertube.onPhone
 import io.github.grapedjuice.ytmrs.innertube.isLiked
 import io.github.grapedjuice.ytmrs.player.AppLibrary
 import io.github.grapedjuice.ytmrs.player.PhonePlaylist
@@ -110,6 +112,13 @@ class Likes private constructor(context: Context) : AppLibrary {
     }
 
     private fun setOnAccount(t: Track, on: Boolean, onError: (Int) -> Unit) {
+        if (t.onPhone) {
+            // The account knows nothing of it.
+            settled += t.id
+            set(t.id, on)
+            local.setLiked(t, on)
+            return
+        }
         val wasDisliked = t.id in dislikedOnAccount.value
         settled += t.id
         set(t.id, on)
@@ -151,6 +160,13 @@ class Likes private constructor(context: Context) : AppLibrary {
 
     /** Dislikes [t] on the account, or takes that back. [onError] hears that it refused, and all is as before. */
     fun dislikeOnAccount(t: Track, on: Boolean, onError: (Int) -> Unit, saved: () -> Unit) {
+        if (t.onPhone) {
+            if (on) set(t.id, false)
+            dislikedOnAccount.update { if (on) it + t.id else it - t.id }
+            if ((t.id in local.disliked.value) != on) local.toggleDislike(t.id)
+            saved()
+            return
+        }
         val wasLiked = t.id in onAccount.value
         val wasDisliked = t.id in dislikedOnAccount.value
         settled += t.id
@@ -175,7 +191,13 @@ class Likes private constructor(context: Context) : AppLibrary {
     }
 
     override fun lookUpLike(id: String) {
-        if (!signedIn || listed || id in settled || id in onAccount.value) return
+        if (!signedIn || id in settled || id in onAccount.value) return
+        if (PhoneId.media(id) != null) {
+            settled += id
+            if (id in local.liked.value) set(id, true)
+            return
+        }
+        if (listed) return
         scope.launch { ask(id) }
     }
 

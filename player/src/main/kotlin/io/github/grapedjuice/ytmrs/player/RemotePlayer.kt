@@ -174,7 +174,7 @@ internal class RemotePlayer(private val services: YtmServices, private val scope
         asking = scope.launch {
             val radio = withTimeoutOrNull(RADIO_WAIT_MS) {
                 try {
-                    withContext(Dispatchers.IO) { services.api.radio(track.id) }
+                    withContext(Dispatchers.IO) { services.radio(track.id) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -26,12 +27,14 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
+import io.github.grapedjuice.ytmrs.innertube.PhoneId
 import io.github.grapedjuice.ytmrs.innertube.Resolved
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +80,16 @@ class ResolvingMediaSource(
         val handler: Handler = Util.createHandlerForCurrentLooper()
         val gen = ++generation
         val videoId = item.mediaId
+        // A file of the phone's own: no network, no account.
+        PhoneId.media(videoId)?.let { media ->
+            services.loudness.remove(videoId)
+            services.onLoudness?.invoke(videoId)
+            services.sounds.remove(videoId)
+            val c = phoneChild(media)
+            child = c
+            prepareChildSource(0, c)
+            return
+        }
         // A downloaded song plays from its file: no network, no account.
         services.offline.playable(videoId)?.let { d ->
             if (BuildConfig.DEBUG) Log.d(TAG, "playing $videoId from its download")
@@ -234,6 +247,12 @@ class ResolvingMediaSource(
             .setLoadErrorHandlingPolicy(loadErrorPolicy)
             .createMediaSource(item.buildUpon().setUri(ChunkedDataSource.uriFor(item.mediaId)).setMimeType(d.mime).setCustomCacheKey(item.mediaId).build())
     }
+
+    /** The phone's own file, whatever kind of audio it is. */
+    private fun phoneChild(media: Long): MediaSource =
+        ProgressiveMediaSource.Factory(DefaultDataSource.Factory(services.app), DefaultExtractorsFactory())
+            .setLoadErrorHandlingPolicy(loadErrorPolicy)
+            .createMediaSource(item.buildUpon().setUri(PhoneMusic.uriOf(media)).build())
 
     /** A source whose only load fails with [error], so the failure is this song's alone. */
     private fun failedChild(error: IOException): MediaSource =

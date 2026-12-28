@@ -82,6 +82,8 @@ class PlayReporter(
         val mine = token.incrementAndGet()
         changed.trySend(Unit)
         if (!PlayRules.newPlay(startSec, joinedJam)) return
+        // A file on the phone is nothing YouTube knows of.
+        if (io.github.grapedjuice.ytmrs.innertube.PhoneId.media(videoId) != null) return
         val session = api.account
         if (session == null) {
             if (BuildConfig.DEBUG) Log.d(TAG, "play of $videoId not reported: signed out")

@@ -16,7 +16,7 @@ import io.github.grapedjuice.ytmrs.ui.PillButton
 import io.github.grapedjuice.ytmrs.ui.distinctKeys
 
 /** What a part of Home is drawn as. */
-internal enum class PartKind { Hero, Dial, Mixes, Followed, Forgotten, Artists, TopSongs, Shelf }
+internal enum class PartKind { Hero, Dial, Mixes, Followed, Forgotten, Phone, Artists, TopSongs, Shelf }
 
 /**
  * One titled part of Home, which can be hidden and moved. It goes by [name]: a shelf of the feed
@@ -41,6 +41,7 @@ internal object HomeParts {
     const val DIAL = "speed_dial"
     const val FOLLOWED = "artists_you_follow"
     const val FORGOTTEN = "forgotten_favorites"
+    const val PHONE = "from_your_phone"
     const val ARTISTS = "from_your_artists"
     const val TOP_SONGS = "top_songs"
 
@@ -51,12 +52,13 @@ internal object HomeParts {
     private const val BEFORE_LATE = 2
 
     /** The rows of the app's own that Home itself has and a mood's feed does not, in the usual order. */
-    private val OWN = linkedMapOf(FOLLOWED to PartKind.Followed, FORGOTTEN to PartKind.Forgotten, ARTISTS to PartKind.Artists, TOP_SONGS to PartKind.TopSongs)
+    private val OWN = linkedMapOf(FOLLOWED to PartKind.Followed, FORGOTTEN to PartKind.Forgotten, PHONE to PartKind.Phone, ARTISTS to PartKind.Artists, TOP_SONGS to PartKind.TopSongs)
 
     /** There is enough to show for the row of [kind], one of [OWN]. */
     private fun enough(kind: PartKind, own: Own, top: TopSongs, followed: List<Card>): Boolean = when (kind) {
         PartKind.Followed -> followed.isNotEmpty()
         PartKind.Forgotten -> own.forgotten.size >= FEWEST
+        PartKind.Phone -> own.phone.size >= FEWEST
         PartKind.Artists -> own.artists.size >= FEWEST
         PartKind.TopSongs -> top.songs.size >= TopSongs.SHOWN
         else -> false
@@ -77,6 +79,7 @@ internal object HomeParts {
         layout?.mixes?.let { out += HomePart(PartKind.Mixes, it.title, it.title, art = first(it.cards())) }
         if (layout != null && enough(PartKind.Followed, own, top, followed)) out += HomePart(PartKind.Followed, FOLLOWED, word(R.string.artists_you_follow), art = first(followed))
         if (enough(PartKind.Forgotten, own, top, followed)) out += HomePart(PartKind.Forgotten, FORGOTTEN, word(R.string.forgotten_favorites), art = own.forgotten[0].thumbs)
+        if (enough(PartKind.Phone, own, top, followed)) out += HomePart(PartKind.Phone, PHONE, word(R.string.phone_picks), art = first(own.phone))
         val rest = layout?.rest.orEmpty().mapIndexed { i, s -> HomePart(PartKind.Shelf, s.title, s.title, shelf = s, shelfKey = layout!!.restKeys[i], art = first(s.cards())) }
         out += rest.take(BEFORE_LATE)
         if (enough(PartKind.Artists, own, top, followed)) out += HomePart(PartKind.Artists, ARTISTS, word(R.string.from_your_artists), art = first(own.artists))
@@ -176,6 +179,7 @@ internal val partsSection = HomeSection { feed ->
             PartKind.Mixes -> mixesSection.items(this, feed)
             PartKind.Followed -> artistsSection.items(this, feed)
             PartKind.Forgotten -> forgottenSection.items(this, feed)
+            PartKind.Phone -> fromPhoneSection.items(this, feed)
             PartKind.Artists -> fromArtistsSection.items(this, feed)
             PartKind.TopSongs -> topSongsSection.items(this, feed)
             PartKind.Shelf -> p.shelf?.let { shelf(feed, it, p.shelfKey) }

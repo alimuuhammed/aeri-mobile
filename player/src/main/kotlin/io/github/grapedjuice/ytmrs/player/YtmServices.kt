@@ -37,6 +37,8 @@ import java.util.concurrent.ConcurrentHashMap
  * playback service so both use one connection pool and one visitor ID.
  */
 class YtmServices private constructor(context: Context) {
+    /** The app, for what reads files of the phone's. */
+    internal val app: Context = context
     val http: OkHttpClient = defaultHttpClient()
     val api: InnerTube = InnerTube(http, FileCache { File(context.filesDir, "ytmapi.json") })
 
@@ -87,6 +89,15 @@ class YtmServices private constructor(context: Context) {
 
     /** Songs from this phone on their way to the account's uploads. */
     val uploader: Uploader by lazy { Uploader(context, this) }
+
+    /** The phone's own music and videos, and what they say about the listener's taste. */
+    val phone: PhoneMusic by lazy { PhoneMusic(context, this) }
+
+    /** The songs to go on with after [seed]. One on the phone goes on as the song it is on YouTube Music, when it is there. */
+    internal suspend fun radio(seed: String): List<io.github.grapedjuice.ytmrs.innertube.Track> {
+        if (io.github.grapedjuice.ytmrs.innertube.PhoneId.media(seed) == null) return api.radio(seed)
+        return phone.radio(seed)
+    }
 
     /** Songs downloaded for offline play. */
     val offline: Offline = Offline(context, this)
