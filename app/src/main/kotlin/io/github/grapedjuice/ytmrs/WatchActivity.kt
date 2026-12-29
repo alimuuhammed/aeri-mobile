@@ -284,7 +284,7 @@ class WatchActivity : ComponentActivity() {
         c.trackSelectionParameters = p.build()
     }
 
-    private fun autoplay(on: Boolean) {
+    private fun goOnAlone(on: Boolean) {
         videos.setAutoplay(on)
         val c = player ?: return
         if (on) queueUp() else if (c.hasNextMediaItem()) c.removeMediaItems(c.currentMediaItemIndex + 1, c.mediaItemCount)
@@ -424,7 +424,7 @@ class WatchActivity : ComponentActivity() {
             }
             when (section) {
                 Section.Next -> {
-                    items(related, key = { it.id }) { r -> SmallVideo(r, videos, onChannel = null) { play(r) } }
+                    items(related, key = { it.id }) { r -> SmallVideo(r, videos, onChannel = channelOf(r)) { play(r) } }
                     if (page == null && asking?.isActive == true) item(key = "bones") { VideoBones(small = true) }
                     if (busy) item(key = "loading") { Loading() }
                     if (more != null && !busy) item(key = "more") { LaunchedEffect(more) { loadMore() } }
@@ -461,6 +461,14 @@ class WatchActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /** Its channel opens in the Videos tab, so this page goes. */
+    private fun channelOf(v: Video): (() -> Unit)? = if (v.channelId.isEmpty()) null else {
+        {
+            videos.openChannel(v)
+            leave()
         }
     }
 
@@ -523,7 +531,7 @@ class WatchActivity : ComponentActivity() {
                 item { Act(if (saved) Icons.Check else VideoIcons.Later, stringResource(R.string.video_later), saved) { videos.toggleLater(v) } }
                 item { Act(Icons.Headphones, stringResource(R.string.video_listen), false) { listen(v) } }
                 item { Act(Icons.Share, stringResource(R.string.share), false) { shareVideo(this@WatchActivity, v) } }
-                item { Act(Icons.Repeat, stringResource(if (autoplay) R.string.video_autoplay_on else R.string.video_autoplay_off), autoplay) { autoplay(!autoplay) } }
+                item { Act(Icons.Repeat, stringResource(if (autoplay) R.string.video_autoplay_on else R.string.video_autoplay_off), autoplay) { goOnAlone(!autoplay) } }
             }
         }
     }
