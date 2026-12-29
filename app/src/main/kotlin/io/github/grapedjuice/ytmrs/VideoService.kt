@@ -1,5 +1,11 @@
 package io.github.grapedjuice.ytmrs
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.MainScope
 import android.os.Looper
 import android.os.Handler
 import android.app.PendingIntent
@@ -114,8 +120,26 @@ class VideoService : MediaSessionService() {
                 player.prepare()
             }
         })
+        videos.player.value = player
+        scope.launch {
+            combine(videos.screens.any, videos.quality, ::Pair).collectLatest { (seen, height) ->
+                // One page may be making way for another.
+                if (!seen) delay(UNSEEN_MS)
+                player.picture(seen, height)
+            }
+        }
         val open = PendingIntent.getActivity(this, 0, Intent(this, WatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setId("video").setSessionActivity(open).setCallback(Rebuild).build()
+    }
+
+    private val scope = MainScope()
+
+    /** Fetches the picture only while it is [seen]: with nobody to see it, the sound is enough. [height] is the one picked, 0 for whatever the connection allows. */
+    private fun Player.picture(seen: Boolean, height: Int) {
+        val p = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !seen)
+        if (height == 0) p.clearVideoSizeConstraints().setMinVideoSize(0, 0).setViewportSizeToPhysicalDisplaySize(true)
+        else p.setMaxVideoSize(Int.MAX_VALUE, height).setMinVideoSize(0, height).clearViewportSizeConstraints()
+        trackSelectionParameters = p.build()
     }
 
     private val noting = Handler(Looper.getMainLooper())
@@ -135,7 +159,11 @@ class VideoService : MediaSessionService() {
 
     override fun onDestroy() {
         noting.removeCallbacksAndMessages(null)
-        VideoModel.get(this).now.value = null
+        scope.cancel()
+        VideoModel.get(this).run {
+            now.value = null
+            player.value = null
+        }
         session?.run {
             player.release()
             release()
@@ -158,6 +186,7 @@ class VideoService : MediaSessionService() {
         private const val SCHEME = "ytvideo"
         private const val NOTICE = 7301
         private const val NOTE_EVERY_MS = 10_000L
+        private const val UNSEEN_MS = 1_000L
 
         /** Before the number of a video on the phone, in its id. */
         const val PHONE = "file:"

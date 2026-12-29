@@ -1,5 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui.video
 
+import androidx.media3.common.Player
 import kotlinx.serialization.json.JsonObject
 import io.github.grapedjuice.ytmrs.innertube.CommentReader
 import io.github.grapedjuice.ytmrs.innertube.CommentPage
@@ -137,12 +138,20 @@ internal class VideoModel private constructor(context: Context) {
     /** The video that is loaded in the player; null when there is none. The service says. */
     val now = MutableStateFlow<Video?>(null)
 
+    /** What plays the videos, for the views that show them. The service says. */
+    val player = MutableStateFlow<Player?>(null)
+
+    val screens = Screens()
+
     private val prefs by lazy { app.getSharedPreferences("video", Context.MODE_PRIVATE) }
 
     /** The picture's height that was picked; 0 leaves it to the connection. */
-    var quality: Int
-        get() = prefs.getInt("quality", 0)
-        set(v) = prefs.edit().putInt("quality", v).apply()
+    val quality: MutableStateFlow<Int> by lazy { MutableStateFlow(prefs.getInt("quality", 0)) }
+
+    fun setQuality(height: Int) {
+        quality.value = height
+        prefs.edit().putInt("quality", height).apply()
+    }
 
     /** Plays what comes next by itself. */
     val autoplay: MutableStateFlow<Boolean> by lazy { MutableStateFlow(prefs.getBoolean("autoplay", true)) }

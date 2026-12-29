@@ -1,7 +1,6 @@
 package io.github.grapedjuice.ytmrs
 
 import io.github.grapedjuice.ytmrs.ui.video.shareVideo
-import io.github.grapedjuice.ytmrs.ui.video.picture
 import io.github.grapedjuice.ytmrs.ui.video.VideoIcons
 import io.github.grapedjuice.ytmrs.ui.video.VideoControls
 import io.github.grapedjuice.ytmrs.ui.video.VideoBones
@@ -16,7 +15,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -140,7 +138,6 @@ class WatchActivity : ComponentActivity() {
 
     /** Leaving ends the video too, rather than have it go on in the app. */
     private var ending = false
-    private var quality by mutableIntStateOf(0)
     private var filled by mutableStateOf(false)
 
     /** How far a finger has pulled the page down. */
@@ -169,8 +166,6 @@ class WatchActivity : ComponentActivity() {
             player = c
             if (asked != null && song == null && c.currentMediaItem?.mediaId == asked.id && c.playbackState != Player.STATE_IDLE) c.play()
             else if (asked != null) start(asked, intent.getLongExtra(PLACE, 0)) else c.currentMediaItem?.toVideo()?.let(::show) ?: finish()
-            limit(videos.quality)
-            c.picture(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
             queueUp()
         }, ContextCompat.getMainExecutor(this))
         val model = AppModel.get(this)
@@ -274,16 +269,6 @@ class WatchActivity : ComponentActivity() {
         null
     }
 
-    /** Has the picture be [height] high, or as high as the connection allows with 0. */
-    private fun limit(height: Int) {
-        quality = height
-        val c = player ?: return
-        val p = c.trackSelectionParameters.buildUpon()
-        if (height == 0) p.clearVideoSizeConstraints().setMinVideoSize(0, 0).setViewportSizeToPhysicalDisplaySize(true)
-        else p.setMaxVideoSize(Int.MAX_VALUE, height).setMinVideoSize(0, height).clearViewportSizeConstraints()
-        c.trackSelectionParameters = p.build()
-    }
-
     private fun goOnAlone(on: Boolean) {
         videos.setAutoplay(on)
         val c = player ?: return
@@ -343,6 +328,9 @@ class WatchActivity : ComponentActivity() {
                 contentAlignment = Alignment.Center,
             ) {
                 val c = player
+                // The picture straight from the player: the small one's controller would take the surface away.
+                val picture by videos.player.collectAsState()
+                val quality by videos.quality.collectAsState()
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
@@ -351,7 +339,7 @@ class WatchActivity : ComponentActivity() {
                         }
                     },
                     update = {
-                        it.setPlayer(c)
+                        it.setPlayer(picture)
                         it.resizeMode = if (side && filled) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     },
                     onRelease = { it.setPlayer(null) },
@@ -359,10 +347,7 @@ class WatchActivity : ComponentActivity() {
                 )
                 if (c != null && !small && !failed) VideoControls(
                     c, video?.title.orEmpty(), side, quality,
-                    onQuality = {
-                        videos.quality = it
-                        limit(it)
-                    },
+                    onQuality = videos::setQuality,
                     filled = filled, onFill = { filled = !filled },
                     onFull = { turn(!side) },
                     onClose = { if (side) turn(false) else leave() },
@@ -575,12 +560,11 @@ class WatchActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         music.connect()
-        player?.picture(true)
+        videos.screens.show(this)
     }
 
     override fun onStop() {
-        // Going on in the app, the small player there has the picture by now.
-        if (!isFinishing || ending) player?.picture(false)
+        videos.screens.hide(this)
         music.release()
         super.onStop()
     }

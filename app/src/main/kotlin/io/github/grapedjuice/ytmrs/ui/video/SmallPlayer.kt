@@ -1,5 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui.video
 
+import androidx.compose.runtime.collectAsState
 import android.content.ComponentName
 import android.graphics.Color as AndroidColor
 import androidx.annotation.OptIn
@@ -37,8 +38,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.media3.common.C
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -51,25 +50,27 @@ import io.github.grapedjuice.ytmrs.ui.IconButton
 import io.github.grapedjuice.ytmrs.ui.Icons
 import io.github.grapedjuice.ytmrs.ui.Ytm
 
-/** Fetches the picture only while [on]: with nobody to see it, the sound is enough. */
-internal fun Player.picture(on: Boolean) {
-    trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build()
-}
-
 /** The video going on at the bottom of the Videos tab after its page was left. A tap opens that again. */
 @OptIn(UnstableApi::class)
 @Composable
 internal fun SmallPlayer(v: Video, modifier: Modifier) {
     val context = LocalContext.current
     var player by remember { mutableStateOf<MediaController?>(null) }
+    val videos = remember { VideoModel.get(context) }
+    // The picture straight from the player: two controllers would take the surface from each other.
+    val picture by videos.player.collectAsState()
+    var seen by remember { mutableStateOf(false) }
     LifecycleStartEffect(Unit) {
+        val me = Any()
+        videos.screens.show(me)
+        seen = true
         val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, VideoService::class.java))).buildAsync()
         future.addListener({
             player = runCatching { future.get() }.getOrNull()
-            player?.picture(true)
         }, ContextCompat.getMainExecutor(context))
         onStopOrDispose {
-            player?.picture(false)
+            videos.screens.hide(me)
+            seen = false
             player = null
             MediaController.releaseFuture(future)
         }
@@ -91,7 +92,7 @@ internal fun SmallPlayer(v: Video, modifier: Modifier) {
                         setShutterBackgroundColor(AndroidColor.TRANSPARENT)
                     }
                 },
-                update = { it.setPlayer(p) },
+                update = { it.setPlayer(if (seen) picture else null) },
                 onRelease = { it.setPlayer(null) },
                 modifier = Modifier.fillMaxSize(),
             )
