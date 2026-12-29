@@ -1,5 +1,8 @@
 package io.github.grapedjuice.ytmrs.ui.video
 
+import kotlinx.serialization.json.JsonObject
+import io.github.grapedjuice.ytmrs.innertube.CommentReader
+import io.github.grapedjuice.ytmrs.innertube.CommentPage
 import java.util.concurrent.ConcurrentHashMap
 import java.util.Optional
 import io.github.grapedjuice.ytmrs.innertube.videoOf
@@ -58,7 +61,15 @@ internal enum class VideoTopic(val label: Int, private val english: String = "",
 }
 
 /** The parts of the Videos tab: the front page, what was watched, and the phone's own. */
-internal enum class VideoPart { Front, Watched, Phone }
+internal enum class VideoPart { Front, Watched, Later, Phone }
+
+/** A channel whose videos are looked at. */
+internal data class VideoChannel(val id: String, val name: String, val avatar: String?)
+
+/** How far a video was watched, in ms. */
+internal data class Place(val at: Long, val length: Long) {
+    val part: Float get() = (at.toFloat() / length.coerceAtLeast(1)).coerceIn(0f, 1f)
+}
 
 /** A list as it loads. */
 internal data class VideoFeed(
@@ -106,6 +117,76 @@ internal class VideoModel private constructor(context: Context) {
     private var job: Job? = null
     private var next: (suspend () -> VideoList)? = null
 
+    private val _channel = MutableStateFlow<VideoChannel?>(null)
+
+    /** The channel whose videos show in place of the front page. */
+    val channel: StateFlow<VideoChannel?> = _channel.asStateFlow()
+
+    private val _later = MutableStateFlow<List<Video>>(emptyList())
+    private val laterFile = JsonFile { File(app.filesDir, "videos_later.json") }
+
+    /** Put aside to watch later, the latest first. */
+    val later: StateFlow<List<Video>> = _later.asStateFlow()
+
+    private val _places = MutableStateFlow<Map<String, Place>>(emptyMap())
+    private val placesFile = JsonFile { File(app.filesDir, "videos_places.json") }
+
+    /** How far each video was watched. */
+    val places: StateFlow<Map<String, Place>> = _places.asStateFlow()
+
+    /** The video that is loaded in the player; null when there is none. The service says. */
+    val now = MutableStateFlow<Video?>(null)
+
+    private val prefs by lazy { app.getSharedPreferences("video", Context.MODE_PRIVATE) }
+
+    /** The picture's height that was picked; 0 leaves it to the connection. */
+    var quality: Int
+        get() = prefs.getInt("quality", 0)
+        set(v) = prefs.edit().putInt("quality", v).apply()
+
+    /** Plays what comes next by itself. */
+    val autoplay: MutableStateFlow<Boolean> by lazy { MutableStateFlow(prefs.getBoolean("autoplay", true)) }
+
+    fun setAutoplay(on: Boolean) {
+        autoplay.value = on
+        prefs.edit().putBoolean("autoplay", on).apply()
+    }
+
+    fun toggleLater(v: Video) {
+        val l = _later.value
+        val to = if (l.any { it.id == v.id }) l.filter { it.id != v.id } else listOf(v) + l
+        _later.value = to
+        scope.launch {
+            read.join()
+            withContext(disk) { laterFile.write(JsonArray(_later.value.map(::encode))) }
+        }
+    }
+
+    /** Notes that [id], [length] ms long, was watched as far as [at]. */
+    fun notePlace(id: String, at: Long, length: Long) {
+        if (length < SHORT_MS) return
+        // The latest last, so that the oldest go.
+        val to = LinkedHashMap(_places.value)
+        to.remove(id)
+        to[id] = Place(at, length)
+        while (to.size > KEPT) to.remove(to.keys.first())
+        _places.value = to
+        scope.launch(disk) {
+            placesFile.write(buildJsonObject { for ((k, p) in to) put(k, "${p.at}/${p.length}") })
+        }
+    }
+
+    /** Where to go on with [id]: its beginning, when it was hardly begun or is as good as done. */
+    fun resumeAt(id: String): Long = _places.value[id]?.takeIf { it.part in 0.03f..0.94f }?.at ?: 0
+
+    /** What people say about a video, read signed out. */
+    private val remarks = CommentReader(services.api, null)
+
+    /** The first comments; null when they are turned off. */
+    suspend fun comments(id: String): CommentPage? = remarks.first(id)
+
+    suspend fun moreComments(token: String): CommentPage = remarks.more(token)
+
     private val _account = MutableStateFlow(VideoFeed())
 
     /** What the account watched on YouTube. */
@@ -128,7 +209,7 @@ internal class VideoModel private constructor(context: Context) {
         accountNext = null
         _account.value = VideoFeed()
         kept = emptyList()
-        if (_query.value == null && _topic.value == VideoTopic.ForYou) load()
+        if (_channel.value == null && _query.value == null && _topic.value == VideoTopic.ForYou) load()
     }
 
     fun loadAccount() {
@@ -162,12 +243,20 @@ internal class VideoModel private constructor(context: Context) {
     private val read = scope.launch {
         val (list, front) = withContext(disk) { file.read().items.mapNotNull(::decode) to frontFile.read().items.mapNotNull(::decode) }
         kept = front
+        val (put, how) = withContext(disk) { laterFile.read().items.mapNotNull(::decode) to placesFile.read() }
+        _later.value = (_later.value + put).distinctBy { it.id }
+        val old = (how as? JsonObject)?.mapNotNull { (k, v) ->
+            val (a, l) = v.str?.split('/')?.mapNotNull(String::toLongOrNull)?.takeIf { it.size == 2 } ?: return@mapNotNull null
+            k to Place(a, l)
+        }.orEmpty().toMap()
+        _places.value = old + _places.value
         _watched.value = (_watched.value + list).distinctBy { it.id }
     }
 
     fun pick(t: VideoTopic) {
         _topic.value = t
         _query.value = null
+        _channel.value = null
         load()
     }
 
@@ -175,13 +264,24 @@ internal class VideoModel private constructor(context: Context) {
         val q = words.trim()
         if (q.isEmpty()) return
         _query.value = q
+        _channel.value = null
+        load()
+    }
+
+    /** The videos of the channel of [v]. */
+    fun openChannel(v: Video) {
+        if (v.channelId.isEmpty()) return
+        _channel.value = VideoChannel(v.channelId, v.channel, v.avatar)
+        part.value = VideoPart.Front
         load()
     }
 
     /** Back to the front page from a search. */
     fun leaveSearch() {
-        if (_query.value == null) return
-        _query.value = null
+        if (_query.value == null && _channel.value == null) return
+        // From a channel that was opened out of a search, back to that search.
+        if (_channel.value == null) _query.value = null
+        _channel.value = null
         load()
     }
 
@@ -191,11 +291,13 @@ internal class VideoModel private constructor(context: Context) {
         _feed.value = VideoFeed(loading = true)
         val q = _query.value
         val t = _topic.value
+        val c = _channel.value
         run(emptyList()) {
             read.join()
-            if (q == null && t == VideoTopic.ForYou && kept.isNotEmpty()) _feed.value = VideoFeed(kept, loading = true)
+            if (c == null && q == null && t == VideoTopic.ForYou && kept.isNotEmpty()) _feed.value = VideoFeed(kept, loading = true)
             services.accountLoaded.await()
             when {
+                c != null -> pages(site.channel(c.id, c.name, c.avatar)) { site.channelMore(it, c.id, c.name, c.avatar) }
                 q != null -> found(q)
                 t == VideoTopic.ForYou -> forYou()
                 else -> found(t.words(services.api.locale))
@@ -219,7 +321,7 @@ internal class VideoModel private constructor(context: Context) {
                 // One that brings nothing new would be asked for without an end.
                 if (got.next == null || all.size == had.size) next = null
                 _feed.value = VideoFeed(all, more = next != null)
-                if (had.isEmpty() && _query.value == null && _topic.value == VideoTopic.ForYou && all.isNotEmpty()) {
+                if (had.isEmpty() && _channel.value == null && _query.value == null && _topic.value == VideoTopic.ForYou && all.isNotEmpty()) {
                     kept = all.take(FRONT)
                     val front = JsonArray(kept.map(::encode))
                     scope.launch(disk) { frontFile.write(front) }
@@ -327,6 +429,9 @@ internal class VideoModel private constructor(context: Context) {
         private const val KEPT = 200
         private const val SEEDS = 4
         private const val FRONT = 30
+
+        /** Too short to go on with later. */
+        private const val SHORT_MS = 60_000L
         private const val ADDRESS_MS = 2 * 3_600_000L
 
         /** Whether [title], a video's, has the name of the song [song] in it, whatever stands in brackets there. */
@@ -346,12 +451,12 @@ internal class VideoModel private constructor(context: Context) {
 
         fun encode(v: Video): JsonElement = buildJsonObject {
             put("id", v.id); put("title", v.title); put("channel", v.channel); put("avatar", v.avatar)
-            put("length", v.length); put("views", v.views); put("published", v.published)
+            put("length", v.length); put("views", v.views); put("published", v.published); put("channelId", v.channelId)
         }
 
         fun decode(e: JsonElement?): Video? = Video(
             e["id"].str ?: return null, e["title"].str.orEmpty(), e["channel"].str.orEmpty(), e["avatar"].str,
-            e["length"].str.orEmpty(), e["views"].str.orEmpty(), e["published"].str.orEmpty(),
+            e["length"].str.orEmpty(), e["views"].str.orEmpty(), e["published"].str.orEmpty(), e["channelId"].str.orEmpty(),
         )
 
         fun write(v: Video): String = InnerTube.json.encodeToString(JsonElement.serializer(), encode(v))

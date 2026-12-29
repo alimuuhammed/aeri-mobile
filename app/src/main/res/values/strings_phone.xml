@@ -23,4 +23,20 @@
     <string name="watch_video">Watch video</string>
     <string name="video_none">No official video found for this song</string>
     <string name="video_failed">This video can\'t be played</string>
+    <string name="phone_most">Most played</string>
+    <string name="phone_import_title">Playlists from another player</string>
+    <string name="phone_import_body">In that player, export your playlists (Most played too), then pick the files or their folder here. In Samsung Music: Settings, Manage playlists, Export.</string>
+    <string name="phone_import_files">Pick files</string>
+    <string name="phone_import_folder">Search a folder</string>
+    <string name="phone_importing">Reading playlists…</string>
+    <string name="phone_import_none">No playlists with songs from this phone found</string>
+    <string name="phone_import_done">Playlists: %1$d, songs: %2$d</string>
+    <string name="phone_import_part">Playlists: %1$d, songs: %2$d. Not on this phone: %3$d</string>
+    <string name="phone_hide_folder">Hide this folder</string>
+    <string name="phone_folder_hidden">Folder hidden</string>
+    <string name="phone_remove_list">Remove this playlist</string>
+    <plurals name="phone_show_hidden">
+        <item quantity="one">Show %1$d hidden folder</item>
+        <item quantity="other">Show %1$d hidden folders</item>
+    </plurals>
 </resources>

@@ -1,5 +1,7 @@
 package io.github.grapedjuice.ytmrs.ui.phone
 
+import io.github.grapedjuice.ytmrs.ui.PillButton
+import io.github.grapedjuice.ytmrs.ui.IconButton
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,7 +115,11 @@ internal fun PhoneArt(modifier: Modifier) {
     }
 }
 
-internal fun PhoneList.title(ui: Ui): String = if (kind == PhoneList.Kind.Favorites) ui.string(R.string.phone_favorites) else name
+internal fun PhoneList.title(ui: Ui): String = when {
+    kind == PhoneList.Kind.Favorites -> ui.string(R.string.phone_favorites)
+    name.isEmpty() -> ui.string(R.string.phone_most)
+    else -> name
+}
 
 /** The phone's own songs, playlists and videos, with songs to try that go with them on top. */
 @Composable
@@ -141,6 +147,25 @@ internal fun PhonePage(model: AppModel) {
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { load() } }
     val askSongs = rememberAsk(PhoneMusic.AUDIO) { scope.launch { load() } }
     val askVideos = rememberAsk(PhoneMusic.VIDEO) { scope.launch { load() } }
+
+    var importing by remember { mutableStateOf(false) }
+    fun take(get: suspend () -> PhoneMusic.Imported) {
+        importing = true
+        // Goes on when the page is left.
+        ui.scope.launch {
+            val got = get()
+            importing = false
+            ui.toast(
+                when {
+                    got.lists == 0 -> ui.string(R.string.phone_import_none)
+                    got.missing > 0 -> ui.string(R.string.phone_import_part, got.lists, got.found, got.missing)
+                    else -> ui.string(R.string.phone_import_done, got.lists, got.found)
+                },
+            )
+        }
+    }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) take { phone.import(uris) } }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree -> if (tree != null) take { phone.importFolder(tree) } }
 
     val find = rememberTextFieldState()
     val query = find.text.toString().trim()
@@ -196,7 +221,20 @@ internal fun PhonePage(model: AppModel) {
                 }
                 if (songs.isEmpty()) item(key = "none") { if (query.isEmpty()) EmptyPage(PhoneIcons.Phone, stringResource(R.string.phone_no_songs)) else NothingFound(stringResource(R.string.nothing_found)) { find.clearText() } }
             } else {
-                items(lists, key = { it.id }, contentType = { "list" }) { l -> ListRow(l, l.title(ui)) { ui.go(Route.PhoneSongs(l.id)) } }
+                if (query.isEmpty()) item(key = "import") {
+                    ImportCard(importing, onFiles = { files.launch(arrayOf("*/*")) }, onFolder = { folder.launch(null) })
+                }
+                items(lists, key = { it.id }, contentType = { "list" }) { l ->
+                    ListRow(l, l.title(ui), onRemove = {
+                        ui.scope.launch { if (l.kind == PhoneList.Kind.Folder) phone.hide(l) else phone.remove(l) }
+                        if (l.kind == PhoneList.Kind.Folder) ui.toast(ui.string(R.string.phone_folder_hidden))
+                    }) { ui.go(Route.PhoneSongs(l.id)) }
+                }
+                if (shelf.hidden > 0 && query.isEmpty()) item(key = "hidden") {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        PillButton(pluralStringResource(R.plurals.phone_show_hidden, shelf.hidden, shelf.hidden), onClick = { ui.scope.launch { phone.showHidden() } })
+                    }
+                }
                 if (lists.isEmpty()) item(key = "none") { if (query.isEmpty()) EmptyPage(Icons.ListMusic, stringResource(R.string.phone_no_lists), stringResource(R.string.phone_no_lists_body)) else NothingFound(stringResource(R.string.nothing_found)) { find.clearText() } }
             }
         }
@@ -204,11 +242,37 @@ internal fun PhonePage(model: AppModel) {
     }
 }
 
+/** Takes in the playlists of another player, from the files it exports. */
 @Composable
-private fun ListRow(l: PhoneList, title: String, onClick: () -> Unit) {
-    val kind = if (l.kind == PhoneList.Kind.Folder) stringResource(R.string.phone_folder) else stringResource(R.string.phone_playlist)
+private fun ImportCard(busy: Boolean, onFiles: () -> Unit, onFolder: () -> Unit) {
+    Column(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).fillMaxWidth().clip(Ytm.corners.panel(18)).background(Ytm.surface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.phone_import_title), color = Ytm.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.phone_import_body), color = Ytm.dim, fontSize = 13.sp)
+        if (busy) Text(stringResource(R.string.phone_importing), color = Ytm.accentText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(stringResource(R.string.phone_import_files), onClick = onFiles)
+            PillButton(stringResource(R.string.phone_import_folder), onClick = onFolder)
+        }
+    }
+}
+
+@Composable
+private fun ListRow(l: PhoneList, title: String, onRemove: () -> Unit, onClick: () -> Unit) {
+    val kind = when (l.kind) {
+        PhoneList.Kind.Folder -> R.string.phone_folder
+        PhoneList.Kind.Most -> R.string.phone_most
+        else -> R.string.phone_playlist
+    }
     val songs = pluralStringResource(R.plurals.songs_count, l.tracks.size, l.tracks.size)
-    PhoneRow(title, stringResource(R.string.phone_list_sub, kind, songs), onClick) { m -> CollageArt(l.tracks, m) }
+    val end: (@Composable () -> Unit)? = when {
+        l.kind == PhoneList.Kind.Folder -> ({ IconButton(Icons.Close, stringResource(R.string.phone_hide_folder), onRemove, size = 40.dp, iconSize = 18.dp) })
+        l.id.startsWith(PhoneMusic.IMPORTED) -> ({ IconButton(Icons.Trash, stringResource(R.string.phone_remove_list), onRemove, size = 40.dp, iconSize = 18.dp) })
+        else -> null
+    }
+    PhoneRow(title, stringResource(R.string.phone_list_sub, stringResource(kind), songs), onClick, end) { m -> CollageArt(l.tracks, m) }
 }
 
 @Composable
@@ -219,9 +283,9 @@ internal fun VideoRow(v: PhoneVideo, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PhoneRow(title: String, sub: String, onClick: () -> Unit, art: @Composable (Modifier) -> Unit) {
+private fun PhoneRow(title: String, sub: String, onClick: () -> Unit, end: (@Composable () -> Unit)? = null, art: @Composable (Modifier) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 68.dp).padding(start = 16.dp, end = if (end == null) 16.dp else 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         art(Modifier.size(56.dp).clip(Ytm.corners.thumb(12)))
@@ -229,6 +293,7 @@ private fun PhoneRow(title: String, sub: String, onClick: () -> Unit, art: @Comp
             Text(title, color = Ytm.text, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, color = Ytm.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        end?.invoke()
     }
 }
 

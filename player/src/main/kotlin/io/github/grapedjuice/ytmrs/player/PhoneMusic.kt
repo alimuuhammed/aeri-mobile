@@ -1,5 +1,14 @@
 package io.github.grapedjuice.ytmrs.player
 
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import io.github.grapedjuice.ytmrs.innertube.str
+import io.github.grapedjuice.ytmrs.innertube.items
+import io.github.grapedjuice.ytmrs.innertube.get
+import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -31,7 +40,7 @@ import java.io.File
 
 /** A list the phone has: a playlist another player left there, its favorites, or a folder of songs. */
 data class PhoneList(val id: String, val name: String, val kind: Kind, val tracks: List<Track>) {
-    enum class Kind { Favorites, Playlist, Folder }
+    enum class Kind { Favorites, Most, Playlist, Folder }
 }
 
 /** A video on the phone. */
@@ -45,6 +54,8 @@ data class PhoneShelf(
     val lists: List<PhoneList> = emptyList(),
     /** It was looked at. */
     val ready: Boolean = false,
+    /** How many folders are left out. */
+    val hidden: Int = 0,
 ) {
     fun list(id: String): PhoneList? = lists.firstOrNull { it.id == id }
 }
@@ -60,6 +71,8 @@ class PhoneMusic(context: Context, private val services: YtmServices) {
     private val reading = Mutex()
     private val picking = Mutex()
     private val picksFile by lazy { File(app.filesDir, "phone_picks.json") }
+    private val importedJson = JsonFile { File(app.filesDir, "phone_lists.json") }
+    private val prefs by lazy { app.getSharedPreferences("phone_music", Context.MODE_PRIVATE) }
     private val picksJson = JsonFile { picksFile }
 
     private val _shelf = MutableStateFlow(PhoneShelf())
@@ -81,8 +94,104 @@ class PhoneMusic(context: Context, private val services: YtmServices) {
 
     /** Reads the songs and lists again; without the permission there are none. */
     suspend fun refresh() = reading.withLock {
-        _shelf.value = if (mayReadSongs) withContext(Dispatchers.IO) { readShelf() } else PhoneShelf(ready = true)
+        val plays = if (mayReadSongs) services.listening.plays().filter { it.counts && PhoneId.media(it.song.id) != null }.groupingBy { it.song.id }.eachCount() else emptyMap()
+        _shelf.value = if (mayReadSongs) withContext(Dispatchers.IO) { readShelf(plays) } else PhoneShelf(ready = true)
     }
+
+    private val hiddenFolders: Set<String> get() = prefs.getStringSet(HIDDEN, null).orEmpty().toSet()
+
+    /** Leaves out the songs in [list], a folder, from now on. */
+    suspend fun hide(list: PhoneList) {
+        withContext(Dispatchers.IO) { prefs.edit().putStringSet(HIDDEN, hiddenFolders + list.id.removePrefix(FOLDER)).commit() }
+        refresh()
+    }
+
+    /** All folders again. */
+    suspend fun showHidden() {
+        withContext(Dispatchers.IO) { prefs.edit().remove(HIDDEN).commit() }
+        refresh()
+    }
+
+    /** What came of an import: the [lists] taken in, and how many of their songs are on this phone and how many are not. */
+    data class Imported(val lists: Int, val found: Int, val missing: Int)
+
+    /** Takes in the playlists in the files [uris], which another player exported. One of the same name is replaced. */
+    suspend fun import(uris: List<Uri>): Imported {
+        val read = withContext(Dispatchers.IO) { uris.flatMap { uri -> readFile(uri, nameOf(uri)) } }
+        return takeIn(read)
+    }
+
+    /** The same for all such files in the folder [tree] and the folders in it. */
+    suspend fun importFolder(tree: Uri): Imported {
+        val read = withContext(Dispatchers.IO) {
+            val out = ArrayList<FileList>()
+            var left = MOST_FILES
+            fun walk(id: String, deep: Int) {
+                val under = ArrayList<String>()
+                ask(
+                    DocumentsContract.buildChildDocumentsUriUsingTree(tree, id),
+                    listOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
+                    null, null,
+                ) { c ->
+                    val name = c.getString(1).orEmpty()
+                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) under += c.getString(0)
+                    else if (PlaylistFiles.handles(name) && !name.endsWith(".zip", ignoreCase = true) && left-- > 0) out += readFile(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name)
+                }
+                if (deep > 0) under.forEach { walk(it, deep - 1) }
+            }
+            walk(DocumentsContract.getTreeDocumentId(tree), DEEPEST)
+            out
+        }
+        return takeIn(read)
+    }
+
+    private suspend fun takeIn(read: List<FileList>): Imported {
+        if (read.isEmpty()) return Imported(0, 0, 0)
+        reading.withLock {
+            withContext(Dispatchers.IO) {
+                val names = read.mapTo(HashSet()) { it.name }
+                writeImported(readImported().filter { it.name !in names } + read.associateBy { it.name }.values)
+            }
+        }
+        refresh()
+        val wanted = read.associateBy { it.name }.values
+        val found = _shelf.value.lists.filter { l -> l.id.startsWith(IMPORTED) && wanted.any { it.name == l.name } }
+        val songs = found.sumOf { it.tracks.size }
+        return Imported(found.size, songs, (wanted.sumOf { l -> l.songs.distinct().size } - songs).coerceAtLeast(0))
+    }
+
+    /** Takes [list], an imported one, away again. */
+    suspend fun remove(list: PhoneList) {
+        reading.withLock { withContext(Dispatchers.IO) { writeImported(readImported().filter { IMPORTED + it.name != list.id }) } }
+        refresh()
+    }
+
+    private fun readFile(uri: Uri, name: String): List<FileList> = try {
+        app.contentResolver.openInputStream(uri)?.use { PlaylistFiles.read(name, it.readBytes()) }.orEmpty()
+    } catch (e: java.io.IOException) {
+        emptyList()
+    } catch (e: RuntimeException) {
+        emptyList()
+    }
+
+    private fun nameOf(uri: Uri): String {
+        var name = ""
+        ask(uri, listOf(OpenableColumns.DISPLAY_NAME), null, null) { c -> name = c.getString(0).orEmpty() }
+        return name.ifEmpty { uri.lastPathSegment.orEmpty() }
+    }
+
+    private fun readImported(): List<FileList> = importedJson.read().items.map { l ->
+        FileList(l["name"].str.orEmpty(), l["songs"].items.map { s -> FileSong(s["path"].str.orEmpty(), s["title"].str.orEmpty(), s["artist"].str.orEmpty()) })
+    }
+
+    private fun writeImported(lists: List<FileList>) = importedJson.write(buildJsonArray {
+        for (l in lists) add(buildJsonObject {
+            put("name", l.name)
+            putJsonArray("songs") {
+                for (s in l.songs) add(buildJsonObject { put("path", s.path); put("title", s.title); put("artist", s.artist) })
+            }
+        })
+    })
 
     suspend fun refreshVideos() {
         if (!mayReadVideos) {
@@ -92,7 +201,9 @@ class PhoneMusic(context: Context, private val services: YtmServices) {
         _videos.value = withContext(Dispatchers.IO) { readVideos() }
     }
 
-    private fun readShelf(): PhoneShelf {
+    private fun readShelf(plays: Map<String, Int>): PhoneShelf {
+        val hidden = hiddenFolders
+        val places = ArrayList<Triple<String, String, Track>>()
         val columns = buildList {
             add(MediaStore.Audio.Media._ID)
             add(MediaStore.Audio.Media.TITLE)
@@ -114,7 +225,7 @@ class PhoneMusic(context: Context, private val services: YtmServices) {
             val id = c.getLong(0)
             val ms = c.getLong(5)
             val path = c.getString(6).orEmpty()
-            if (!PhoneTaste.isSong(path, ms)) return@ask
+            if (!PhoneTaste.isSong(path, ms) || File(path).parent.orEmpty() in hidden) return@ask
             val (title, artist) = PhoneTaste.named(c.getString(1).orEmpty(), c.getString(2).orEmpty())
             val track = Track(
                 id = PhoneId.of(id),
@@ -125,15 +236,25 @@ class PhoneMusic(context: Context, private val services: YtmServices) {
                 thumbs = listOf(Thumb(ContentUris.withAppendedId(COVERS, c.getLong(4)).toString(), 512, 512)),
             )
             songs[id] = track
+            places += Triple(path, PlaylistFiles.name(title, artist), track)
             File(path).parentFile?.path?.let { folders.getOrPut(it) { ArrayList() } += track }
             if (c.columnCount > 7 && c.getInt(7) != 0) favorites += track
         }
         val lists = ArrayList<PhoneList>()
         if (favorites.isNotEmpty()) lists += PhoneList("favorites", "", PhoneList.Kind.Favorites, favorites)
-        lists += playlists(songs)
+        val most = songs.values.filter { (plays[it.id] ?: 0) >= OFTEN }.sortedByDescending { plays[it.id] }.take(MOST_PLAYED)
+        if (most.isNotEmpty()) lists += PhoneList("most", "", PhoneList.Kind.Most, most)
+        val finder = PlaylistFiles.Finder(places)
+        val imported = readImported().mapNotNull { l ->
+            val tracks = l.songs.mapNotNull(finder::find).distinctBy { it.id }
+            if (tracks.isEmpty()) null else PhoneList(IMPORTED + l.name, l.name, kindOf(l.name), tracks)
+        }
+        lists += imported.sortedBy { it.kind }
+        val names = imported.mapTo(HashSet()) { it.name }
+        lists += playlists(songs).filter { it.name !in names }
         // A folder with everything in it is only the list of songs again.
-        if (folders.size > 1) lists += folders.map { (path, l) -> PhoneList("folder:$path", File(path).name, PhoneList.Kind.Folder, l) }.sortedByDescending { it.tracks.size }
-        return PhoneShelf(songs.values.toList(), lists, ready = true)
+        if (folders.size > 1) lists += folders.map { (path, l) -> PhoneList(FOLDER + path, File(path).name, PhoneList.Kind.Folder, l) }.sortedByDescending { it.tracks.size }
+        return PhoneShelf(songs.values.toList(), lists, ready = true, hidden = hidden.size)
     }
 
     /** The playlists other players share. Android would have apps keep their own now, but still hands out what there is. */
@@ -150,9 +271,11 @@ class PhoneMusic(context: Context, private val services: YtmServices) {
                 null, MediaStore.Audio.Playlists.Members.PLAY_ORDER,
             ) { c -> songs[c.getLong(0)]?.let(tracks::add) }
             // A song may be in there twice; a page lists it once.
-            if (tracks.isEmpty()) null else PhoneList("playlist:$id", name, PhoneList.Kind.Playlist, tracks.distinctBy { it.id })
+            if (tracks.isEmpty()) null else PhoneList("playlist:$id", name, kindOf(name), tracks.distinctBy { it.id })
         }
     }
+
+    private fun kindOf(name: String) = if (PlaylistFiles.isMostPlayed(name)) PhoneList.Kind.Most else PhoneList.Kind.Playlist
 
     private fun readVideos(): List<PhoneVideo> {
         val out = ArrayList<PhoneVideo>()
@@ -235,6 +358,18 @@ class PhoneMusic(context: Context, private val services: YtmServices) {
         val AUDIO: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         val VIDEO: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
 
+        private const val HIDDEN = "hidden"
+        private const val FOLDER = "folder:"
+
+        /** Before the name of a list that was imported, in its id. */
+        const val IMPORTED = "import:"
+        private const val MOST_FILES = 300
+        private const val DEEPEST = 5
+
+        /** Played here this often, a song is among the most played. */
+        private const val OFTEN = 2
+        private const val MOST_PLAYED = 50
+
         private const val UNKNOWN = "<unknown>"
         private val COVERS = Uri.parse("content://media/external/audio/albumart")
         private const val DAY_MS = 86_400_000L
@@ -253,12 +388,21 @@ internal object PhoneTaste {
     private const val POOL = 20
 
     /** Where voice messages and recordings are kept. */
-    private val VOICES = listOf("/whatsapp voice notes/", "/recordings/", "/voice recorder/", "/call recordings/", "/callrecordings/")
+    private val VOICES = listOf(
+        "/whatsapp", "com.whatsapp", "/recordings/", "/recorder/", "/voice recorder/", "/voicerecorder/", "/sound_recorder/", "/sound recorder/",
+        "/audiorecorder/", "/easyvoicerecorder/", "/call recordings/", "/callrecordings/", "/callrecord", "/call_rec", "/voice notes/",
+    )
+
+    /** What WhatsApp calls a sound it was sent, also when it was moved elsewhere. */
+    private val SENT = Regex("/(aud|ptt)-\\d{8}-wa\\d+[^/]*$")
 
     fun isSong(path: String, ms: Long): Boolean {
         val p = path.lowercase()
         // A file whose length is not known (0) may be one.
-        return (ms <= 0 || ms >= SHORTEST_MS) && VOICES.none { it in p }
+        if (ms in 1 until SHORTEST_MS || VOICES.any { it in p } || SENT.containsMatchIn(p)) return false
+        if (p.endsWith(".amr") || p.endsWith(".3ga")) return false
+        // Telegram keeps voice messages with the music it was sent; they are not MP3s.
+        return "/telegram" !in p || listOf(".ogg", ".oga", ".opus").none { p.endsWith(it) }
     }
 
     /** The title and the artist. A file with no tags is often called "Artist - Title". */
@@ -285,6 +429,7 @@ internal object PhoneTaste {
         for (l in shelf.lists) {
             val n = when (l.kind) {
                 PhoneList.Kind.Favorites -> 6
+                PhoneList.Kind.Most -> 8
                 PhoneList.Kind.Playlist -> 3
                 PhoneList.Kind.Folder -> 0
             }

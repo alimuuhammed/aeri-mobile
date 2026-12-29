@@ -1,12 +1,34 @@
 package io.github.grapedjuice.ytmrs
 
+import io.github.grapedjuice.ytmrs.ui.video.shareVideo
+import io.github.grapedjuice.ytmrs.ui.video.picture
+import io.github.grapedjuice.ytmrs.ui.video.VideoIcons
+import io.github.grapedjuice.ytmrs.ui.video.VideoControls
+import io.github.grapedjuice.ytmrs.ui.video.VideoBones
+import io.github.grapedjuice.ytmrs.ui.video.LocalPlaces
+import io.github.grapedjuice.ytmrs.ui.Icons
+import io.github.grapedjuice.ytmrs.ui.FilterChip
+import io.github.grapedjuice.ytmrs.innertube.Track
+import io.github.grapedjuice.ytmrs.innertube.Link
+import io.github.grapedjuice.ytmrs.innertube.Comment
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.ComponentName
 import android.os.Build
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.media3.session.MediaController
@@ -14,7 +36,6 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.grapedjuice.ytmrs.player.PhoneVideo
 import io.github.grapedjuice.ytmrs.player.PlayerController
-import kotlin.math.abs
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
@@ -69,7 +90,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -96,7 +116,7 @@ import kotlinx.coroutines.withContext
  * A video being watched: the picture on top, what it is and what to watch next under it. On its side
  * the phone shows the picture alone. [VideoService] plays it, so it goes on without this: left with
  * Home in a small window, with the screen off as sound. Opened from a song, going back goes on with
- * the song from where the video was.
+ * the song from where the video was; any other goes on small in the Videos tab.
  */
 @OptIn(UnstableApi::class)
 class WatchActivity : ComponentActivity() {
@@ -118,6 +138,17 @@ class WatchActivity : ComponentActivity() {
     private var song: String? = null
     private var songVideo: String? = null
 
+    /** Leaving ends the video too, rather than have it go on in the app. */
+    private var ending = false
+    private var quality by mutableIntStateOf(0)
+    private var filled by mutableStateOf(false)
+
+    /** How far a finger has pulled the page down. */
+    private var pulled by mutableFloatStateOf(0f)
+    private var section by mutableStateOf(Section.Next)
+
+    private enum class Section { Next, Comments, Channel }
+
     /** The video goes with the song second for second. */
     private var inStep = false
 
@@ -136,8 +167,11 @@ class WatchActivity : ComponentActivity() {
             val c = runCatching { future.get() }.getOrNull() ?: return@addListener finish()
             c.addListener(listener)
             player = c
-            if (asked != null) start(asked, intent.getLongExtra(PLACE, 0)) else c.currentMediaItem?.toVideo()?.let(::show) ?: finish()
-            picture(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            if (asked != null && song == null && c.currentMediaItem?.mediaId == asked.id && c.playbackState != Player.STATE_IDLE) c.play()
+            else if (asked != null) start(asked, intent.getLongExtra(PLACE, 0)) else c.currentMediaItem?.toVideo()?.let(::show) ?: finish()
+            limit(videos.quality)
+            c.picture(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            queueUp()
         }, ContextCompat.getMainExecutor(this))
         val model = AppModel.get(this)
         setContent { AppLook(model, PlayerState()) { Watch() } }
@@ -182,7 +216,8 @@ class WatchActivity : ComponentActivity() {
         val c = player ?: return
         show(v)
         failed = false
-        c.setMediaItem(v.toItem(), from)
+        // One begun before goes on from there; one of a song's goes by the song.
+        c.setMediaItem(v.toItem(), if (from == 0L && song == null) videos.resumeAt(v.id) else from)
         c.prepare()
         c.play()
         queueUp()
@@ -195,6 +230,7 @@ class WatchActivity : ComponentActivity() {
         page = null
         related = emptyList()
         more = null
+        section = Section.Next
         busy = false
         failed = false
         asking?.cancel()
@@ -211,7 +247,7 @@ class WatchActivity : ComponentActivity() {
     /** What to watch next plays by itself, also with the screen off. */
     private fun queueUp() {
         val c = player ?: return
-        if (c.hasNextMediaItem() || c.currentMediaItem?.mediaId != video?.id) return
+        if (!videos.autoplay.value || c.hasNextMediaItem() || c.currentMediaItem?.mediaId != video?.id) return
         // One with no length is live, and would never end.
         val next = related.filter { it.length.isNotEmpty() }.take(QUEUED)
         if (next.isNotEmpty()) c.addMediaItems(next.map { it.toItem() })
@@ -238,10 +274,29 @@ class WatchActivity : ComponentActivity() {
         null
     }
 
-    /** The picture is only fetched while someone can see it. */
-    private fun picture(on: Boolean) {
+    /** Has the picture be [height] high, or as high as the connection allows with 0. */
+    private fun limit(height: Int) {
+        quality = height
         val c = player ?: return
-        c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build()
+        val p = c.trackSelectionParameters.buildUpon()
+        if (height == 0) p.clearVideoSizeConstraints().setMinVideoSize(0, 0).setViewportSizeToPhysicalDisplaySize(true)
+        else p.setMaxVideoSize(Int.MAX_VALUE, height).setMinVideoSize(0, height).clearViewportSizeConstraints()
+        c.trackSelectionParameters = p.build()
+    }
+
+    private fun autoplay(on: Boolean) {
+        videos.setAutoplay(on)
+        val c = player ?: return
+        if (on) queueUp() else if (c.hasNextMediaItem()) c.removeMediaItems(c.currentMediaItemIndex + 1, c.mediaItemCount)
+    }
+
+    /** Goes on as music alone, with what the music player has to offer. */
+    private fun listen(v: Video) {
+        val at = player?.currentPosition ?: 0
+        player?.pause()
+        music.play(Track(v.id, v.title, listOf(Link(v.channel)), video = true), at)
+        ending = true
+        finish()
     }
 
     /** Leaves the video. A song it was opened from goes on, from the same place where the two run alike. */
@@ -254,30 +309,13 @@ class WatchActivity : ComponentActivity() {
             c.pause()
             if (inStep) music.seekTo(at)
             if (went && !music.ownPlaying) music.togglePlayPause()
+            ending = true
         }
         finish()
     }
 
     private fun turn(side: Boolean) {
         requestedOrientation = if (side) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-    }
-
-    /** Down: out of full screen, then back to the music. Up: full screen. The player's own buttons still get their taps. */
-    private fun Modifier.swipes(side: Boolean): Modifier = pointerInput(side) {
-        val far = 80.dp.toPx()
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            var by = Offset.Zero
-            do {
-                val e = awaitPointerEvent(PointerEventPass.Initial)
-                val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                by = c.position - down.position
-                // A drag is ours, not a tap on what is under it.
-                if (abs(by.y) > far / 3 && abs(by.y) > abs(by.x) * 1.5f) c.consume()
-            } while (c.pressed)
-            if (abs(by.y) < far || abs(by.y) < abs(by.x) * 1.5f) return@awaitEachGesture
-            if (by.y < 0) turn(true) else if (side) turn(false) else leave()
-        }
     }
 
     @Composable
@@ -291,10 +329,17 @@ class WatchActivity : ComponentActivity() {
             }
         }
         BackHandler { if (side) turn(false) else leave() }
-        Column(Modifier.fillMaxSize().background(if (full) androidx.compose.ui.graphics.Color.Black else Ytm.bg)) {
+        val density = LocalDensity.current
+        val far = with(density) { 90.dp.toPx() }
+        val places by videos.places.collectAsState()
+        val sink by animateFloatAsState(if (full) 0f else pulled.coerceAtLeast(0f), if (pulled > 0f) snap() else tween(180), label = "pull")
+        CompositionLocalProvider(LocalPlaces provides places) { Column(Modifier.fillMaxSize().graphicsLayer {
+            translationY = sink
+            alpha = 1f - (sink / size.height).coerceIn(0f, 0.6f)
+        }.background(if (full) androidx.compose.ui.graphics.Color.Black else Ytm.bg)) {
             // One place in the tree whichever way up the phone is, so the picture goes on as it turns.
             Box(
-                (if (full) Modifier.fillMaxSize() else Modifier.background(androidx.compose.ui.graphics.Color.Black).statusBarsPadding().fillMaxWidth().aspectRatio(16f / 9f)).swipes(side),
+                (if (full) Modifier.fillMaxSize() else Modifier.background(androidx.compose.ui.graphics.Color.Black).statusBarsPadding().fillMaxWidth().aspectRatio(16f / 9f)),
                 contentAlignment = Alignment.Center,
             ) {
                 val c = player
@@ -302,16 +347,33 @@ class WatchActivity : ComponentActivity() {
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             setBackgroundColor(Color.BLACK)
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-                            setFullscreenButtonClickListener { turn(resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) }
+                            useController = false
                         }
                     },
                     update = {
                         it.setPlayer(c)
-                        it.useController = !small && !failed
+                        it.resizeMode = if (side && filled) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     },
                     onRelease = { it.setPlayer(null) },
                     modifier = Modifier.fillMaxSize(),
+                )
+                if (c != null && !small && !failed) VideoControls(
+                    c, video?.title.orEmpty(), side, quality,
+                    onQuality = {
+                        videos.quality = it
+                        limit(it)
+                    },
+                    filled = filled, onFill = { filled = !filled },
+                    onFull = { turn(!side) },
+                    onClose = { if (side) turn(false) else leave() },
+                    onPull = { if (!side) pulled = it },
+                    onPulled = {
+                        pulled = 0f
+                        when {
+                            it > far -> if (side) turn(false) else leave()
+                            it < -far -> turn(true)
+                        }
+                    },
                 )
                 if (failed && !small) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -326,7 +388,7 @@ class WatchActivity : ComponentActivity() {
                 }
             }
             if (!full) Under()
-        }
+        } }
     }
 
     @Composable
@@ -334,42 +396,148 @@ class WatchActivity : ComponentActivity() {
         val v = page?.video ?: video ?: return
         val list = rememberLazyListState()
         LaunchedEffect(v.id) { list.scrollToItem(0) }
+        var remarks by remember(v.id) { mutableStateOf<List<Comment>?>(null) }
+        var remarksNext by remember(v.id) { mutableStateOf<String?>(null) }
+        var channel by remember(v.id) { mutableStateOf<List<Video>?>(null) }
+        var channelNext by remember(v.id) { mutableStateOf<String?>(null) }
+        val onYouTube = !v.id.startsWith(VideoService.PHONE)
+        LaunchedEffect(v.id, section) {
+            if (section == Section.Comments && remarks == null) {
+                val p = quiet { videos.comments(v.id) }
+                remarksNext = p?.next
+                remarks = p?.comments.orEmpty()
+            }
+            if (section == Section.Channel && channel == null) {
+                val l = quiet { videos.site.channel(v.channelId, v.channel, v.avatar) }
+                channelNext = l?.next
+                channel = l?.videos.orEmpty()
+            }
+        }
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 20.dp)) {
             item(key = "about") { About(v, page) }
-            items(related, key = { it.id }) { r -> SmallVideo(r) { start(r) } }
-            if (page == null && asking?.isActive == true || busy) item(key = "loading") { Loading() }
-            if (more != null && !busy) item(key = "more") { LaunchedEffect(more) { loadMore() } }
+            if (onYouTube) item(key = "sections") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    item { FilterChip(stringResource(R.string.video_up_next), section == Section.Next) { section = Section.Next } }
+                    item { FilterChip(stringResource(R.string.comments), section == Section.Comments) { section = Section.Comments } }
+                    if (v.channelId.isNotEmpty()) item { FilterChip(v.channel, section == Section.Channel) { section = Section.Channel } }
+                }
+            }
+            when (section) {
+                Section.Next -> {
+                    items(related, key = { it.id }) { r -> SmallVideo(r, videos, onChannel = null) { play(r) } }
+                    if (page == null && asking?.isActive == true) item(key = "bones") { VideoBones(small = true) }
+                    if (busy) item(key = "loading") { Loading() }
+                    if (more != null && !busy) item(key = "more") { LaunchedEffect(more) { loadMore() } }
+                }
+                Section.Comments -> {
+                    val all = remarks
+                    if (all == null) item(key = "loading") { Loading() }
+                    else if (all.isEmpty()) item(key = "none") { Text(stringResource(R.string.video_no_comments), color = Ytm.dim, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp)) }
+                    else items(all, key = { "c-" + it.id }) { Remark(it) }
+                    remarksNext?.let { t ->
+                        item(key = "more") {
+                            LaunchedEffect(t) {
+                                val p = quiet { videos.moreComments(t) }
+                                remarksNext = p?.next.takeIf { p?.comments?.isNotEmpty() == true }
+                                remarks = (remarks.orEmpty() + p?.comments.orEmpty()).distinctBy { it.id }
+                            }
+                            Loading()
+                        }
+                    }
+                }
+                Section.Channel -> {
+                    val all = channel
+                    if (all == null) item(key = "bones") { VideoBones(small = true) }
+                    else items(all, key = { "o-" + it.id }) { r -> SmallVideo(r, videos) { play(r) } }
+                    channelNext?.let { t ->
+                        item(key = "more") {
+                            LaunchedEffect(t) {
+                                val l = quiet { videos.site.channelMore(t, v.channelId, v.channel, v.avatar) }
+                                channelNext = l?.next.takeIf { l?.videos?.isNotEmpty() == true }
+                                channel = (channel.orEmpty() + l?.videos.orEmpty()).distinctBy { it.id }
+                            }
+                            Loading()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** One picked under the video: what song that was of no longer matters. */
+    private fun play(v: Video) {
+        song = null
+        start(v)
+    }
+
+    @Composable
+    private fun Remark(c: Comment) {
+        var open by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar(c.avatar, c.author.removePrefix("@"), 34.dp)
+            Column(Modifier.weight(1f)) {
+                Text(listOf(c.author, c.published).filter { it.isNotEmpty() }.joinToString(" · "), color = Ytm.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(c.text, color = Ytm.text, fontSize = 14.sp, lineHeight = 1.4.em, maxLines = if (open) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                if (c.likes.isNotEmpty()) Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Heart, contentDescription = null, tint = Ytm.dim, modifier = Modifier.size(13.dp))
+                    Text(c.likes, color = Ytm.dim, fontSize = 12.sp)
+                }
+            }
         }
     }
 
     @Composable
     private fun About(v: Video, p: VideoPage?) {
         var open by remember(v.id) { mutableStateOf(false) }
-        Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 12.dp)) {
-            Text(v.title, color = Ytm.text, fontSize = 18.sp, lineHeight = 1.3.em, fontWeight = FontWeight.Bold, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-            Text(v.line(channelToo = false), color = Ytm.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val later by videos.later.collectAsState()
+        val autoplay by videos.autoplay.collectAsState()
+        val onYouTube = !v.id.startsWith(VideoService.PHONE)
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp)) {
+            Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 14.dp)) {
+                Text(v.title, color = Ytm.text, fontSize = 18.sp, lineHeight = 1.3.em, fontWeight = FontWeight.Bold, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(v.line(channelToo = false), color = Ytm.dim, fontSize = 13.sp, maxLines = 1)
+                    if (!p?.description.isNullOrEmpty()) Text(stringResource(if (open) R.string.video_less else R.string.video_more), color = Ytm.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                val about = p?.description.orEmpty()
+                if (open && about.isNotEmpty()) Text(
+                    about, color = Ytm.dim, fontSize = 13.5.sp, lineHeight = 1.45.em,
+                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth().background(Ytm.surface, Ytm.corners.panel(16)).padding(12.dp),
+                )
+            }
+            if (!onYouTube) return@Column
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = v.channelId.isNotEmpty()) { section = Section.Channel }.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Avatar(v.avatar, v.channel, 40.dp)
                 Column(Modifier.weight(1f)) {
                     Text(v.channel, color = Ytm.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val subs = p?.subscribers.orEmpty()
                     if (subs.isNotEmpty()) Text(subs, color = Ytm.dim, fontSize = 12.5.sp, maxLines = 1)
                 }
-                PillButton(stringResource(R.string.share), onClick = { share(v) })
+                if (v.channelId.isNotEmpty()) Icon(Icons.ChevronRight, contentDescription = null, tint = Ytm.dim, modifier = Modifier.size(20.dp))
             }
-            val about = p?.description.orEmpty()
-            if (about.isNotEmpty()) {
-                Text(
-                    about, color = Ytm.dim, fontSize = 13.sp, lineHeight = 1.4.em, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().background(Ytm.surface, Ytm.corners.panel(16)).clickable { open = !open }.padding(12.dp),
-                )
+            val saved = later.any { it.id == v.id }
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Act(if (saved) Icons.Check else VideoIcons.Later, stringResource(R.string.video_later), saved) { videos.toggleLater(v) } }
+                item { Act(Icons.Headphones, stringResource(R.string.video_listen), false) { listen(v) } }
+                item { Act(Icons.Share, stringResource(R.string.share), false) { shareVideo(this@WatchActivity, v) } }
+                item { Act(Icons.Repeat, stringResource(if (autoplay) R.string.video_autoplay_on else R.string.video_autoplay_off), autoplay) { autoplay(!autoplay) } }
             }
         }
     }
 
-    private fun share(v: Video) {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${v.id}")
-        startActivity(Intent.createChooser(send, null))
+    @Composable
+    private fun Act(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+        Row(
+            Modifier.clip(CircleShape).background(if (on) Ytm.accentSoft else Ytm.surface2).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            val ink = if (on) Ytm.accentText else Ytm.text
+            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(17.dp))
+            Text(label, color = ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
     }
 
     private val smallWindow: Boolean get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -390,17 +558,21 @@ class WatchActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         small = isInPictureInPictureMode
         // Closed, and not opened up again.
-        if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) finish()
+        if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) {
+            ending = true
+            finish()
+        }
     }
 
     override fun onStart() {
         super.onStart()
         music.connect()
-        picture(true)
+        player?.picture(true)
     }
 
     override fun onStop() {
-        picture(false)
+        // Going on in the app, the small player there has the picture by now.
+        if (!isFinishing || ending) player?.picture(false)
         music.release()
         super.onStop()
     }
@@ -408,7 +580,7 @@ class WatchActivity : ComponentActivity() {
     override fun onDestroy() {
         player?.let {
             it.removeListener(listener)
-            if (isFinishing) {
+            if (isFinishing && ending) {
                 it.stop()
                 it.clearMediaItems()
             }
@@ -426,6 +598,9 @@ class WatchActivity : ComponentActivity() {
 
         /** How many videos to come the player is given. */
         private const val QUEUED = 20
+
+        /** The page of the video that plays. */
+        internal fun current(context: Context): Intent = Intent(context, WatchActivity::class.java)
 
         internal fun of(context: Context, v: Video): Intent =
             Intent(context, WatchActivity::class.java).putExtra(VIDEO, VideoModel.write(v)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

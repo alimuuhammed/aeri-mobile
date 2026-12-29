@@ -43,6 +43,21 @@ class VideoParseTest {
     }
 
     @Test
+    fun aChannelsOwnPageHasNoNamesInIt() {
+        val v = VideoParse.list(json("""{"richItemRenderer":{"content":{"lockupViewModel":{"contentId":"ccccccccccc","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"Mine"},"metadata":{"contentMetadataViewModel":{"metadataRows":[
+              {"metadataParts":[{"text":{"content":"7 views"}},{"text":{"content":"3 days ago"}}]}]}}}}}}}}""")).videos.single()
+        assertEquals(Video("ccccccccccc", "Mine", "", null, "", "7 views", "3 days ago"), v)
+    }
+
+    @Test
+    fun aVideoKnowsItsChannel() {
+        val v = VideoParse.list(json("""{"videoRenderer":{"videoId":"aaaaaaaaaaa","title":{"simpleText":"T"},
+            "ownerText":{"runs":[{"text":"Chan","navigationEndpoint":{"browseEndpoint":{"browseId":"UC123"}}}]}}}""")).videos.single()
+        assertEquals("UC123", v.channelId)
+    }
+
+    @Test
     fun anAnswerWithNothingInItIsEmpty() {
         assertEquals(VideoList(emptyList()), VideoParse.list(json("{}")))
         val p = VideoParse.page(json("{}"), Video("aaaaaaaaaaa", "Kept"))

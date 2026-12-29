@@ -1,5 +1,6 @@
 package io.github.grapedjuice.ytmrs.ui.video
 
+import androidx.compose.runtime.CompositionLocalProvider
 import io.github.grapedjuice.ytmrs.ui.dockPadding
 import io.github.grapedjuice.ytmrs.ui.Sheet
 import io.github.grapedjuice.ytmrs.ui.LocalUi
@@ -80,26 +81,49 @@ internal fun VideosPage(model: AppModel) {
     val videos = remember { VideoModel.get(context) }
     val part by videos.part.collectAsState()
     val query by videos.query.collectAsState()
-    BackHandler(enabled = !ui.nowPlayingOpen && ui.sheet == Sheet.None && (part != VideoPart.Front || query != null)) {
+    val channel by videos.channel.collectAsState()
+    val places by videos.places.collectAsState()
+    BackHandler(enabled = !ui.nowPlayingOpen && ui.sheet == Sheet.None && (part != VideoPart.Front || query != null || channel != null)) {
         if (part != VideoPart.Front) videos.part.value = VideoPart.Front else videos.leaveSearch()
     }
     val epoch by model.account.epoch.collectAsState()
     LaunchedEffect(epoch) { videos.accountIs(epoch) }
     val open: (Video) -> Unit = { context.startActivity(WatchActivity.of(context, it)) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.nav_videos), color = Ytm.text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            PartButton(VideoPart.Watched, Icons.History, R.string.video_watched, part, videos)
-            PartButton(VideoPart.Phone, PhoneIcons.Phone, R.string.phone_videos, part, videos)
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (part) {
-                VideoPart.Front -> Front(videos, query, open)
-                VideoPart.Watched -> Watched(model, videos, open)
-                VideoPart.Phone -> OnPhone(model)
+    val now by videos.now.collectAsState()
+    CompositionLocalProvider(LocalPlaces provides places) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val title = when (part) {
+                        VideoPart.Front -> R.string.nav_videos
+                        VideoPart.Watched -> R.string.video_watched
+                        VideoPart.Later -> R.string.video_later
+                        VideoPart.Phone -> R.string.phone_videos
+                    }
+                    Text(stringResource(title), color = Ytm.text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
+                    PartButton(VideoPart.Watched, Icons.History, R.string.video_watched, part, videos)
+                    PartButton(VideoPart.Later, VideoIcons.Later, R.string.video_later, part, videos)
+                    PartButton(VideoPart.Phone, PhoneIcons.Phone, R.string.phone_videos, part, videos)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (part) {
+                        VideoPart.Front -> Front(videos, query, channel, open)
+                        VideoPart.Watched -> Watched(model, videos, open)
+                        VideoPart.Later -> Later(videos, open)
+                        VideoPart.Phone -> OnPhone(model)
+                    }
+                }
             }
+            now?.let { v -> SmallPlayer(v, Modifier.align(Alignment.BottomCenter).padding(dockPadding())) }
         }
     }
+}
+
+@Composable
+private fun Later(videos: VideoModel, open: (Video) -> Unit) {
+    val later by videos.later.collectAsState()
+    if (later.isEmpty()) return EmptyPage(VideoIcons.Later, stringResource(R.string.video_later_none), stringResource(R.string.video_later_none_body))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = dockPadding()) { items(later, key = { it.id }) { v -> SmallVideo(v, videos) { open(v) } } }
 }
 
 @Composable
@@ -108,34 +132,49 @@ private fun PartButton(p: VideoPart, icon: ImageVector, label: Int, now: VideoPa
 }
 
 @Composable
-private fun Front(videos: VideoModel, query: String?, open: (Video) -> Unit) {
+private fun Front(videos: VideoModel, query: String?, channel: VideoChannel?, open: (Video) -> Unit) {
+    val watched by videos.watched.collectAsState()
+    val places = LocalPlaces.current
+    val begun = remember(watched, places) { watched.filter { v -> places[v.id]?.let { it.part in 0.03f..0.94f } == true }.take(10) }
     val feed by videos.feed.collectAsState()
     val topic by videos.topic.collectAsState()
     val list = videos.list
     LaunchedEffect(Unit) { if (feed == VideoFeed()) videos.load() }
     // Another list starts at its top.
-    var shown by remember { mutableStateOf(query to topic) }
-    LaunchedEffect(query, topic) {
-        if (shown != query to topic) list.scrollToItem(0)
-        shown = query to topic
+    var shown by remember { mutableStateOf(Triple(query, topic, channel)) }
+    LaunchedEffect(query, topic, channel) {
+        val here = Triple(query, topic, channel)
+        if (shown != here) list.scrollToItem(0)
+        shown = here
     }
     val atEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 } }
     LaunchedEffect(atEnd, feed.videos.size) { if (atEnd && feed.more) videos.more() }
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = dockPadding()) {
         item(key = "top") {
             Column {
-                SearchField(query, videos)
-                if (query == null) {
+                if (channel != null) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconButton(Icons.ArrowLeft, stringResource(R.string.back), videos::leaveSearch)
+                    Avatar(channel.avatar, channel.name, 52.dp)
+                    Text(channel.name, color = Ytm.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.weight(1f))
+                } else SearchField(query, videos)
+                if (query == null && channel == null) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                         items(VideoTopic.entries) { t -> FilterChip(stringResource(t.label), t == topic) { videos.pick(t) } }
                     }
                 }
             }
         }
-        items(feed.videos, key = { it.id }, contentType = { "video" }) { v -> BigVideo(v) { open(v) } }
+        if (begun.isNotEmpty() && query == null && channel == null && topic == VideoTopic.ForYou) item(key = "begun") {
+            Column(Modifier.padding(bottom = 20.dp)) {
+                Text(stringResource(R.string.video_go_on), color = Ytm.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(begun, key = { it.id }) { v -> BegunVideo(v) { open(v) } } }
+            }
+        }
+        items(feed.videos, key = { it.id }, contentType = { "video" }) { v -> BigVideo(v, videos) { open(v) } }
         val failed = feed.failed
         when {
-            feed.loading && feed.videos.isEmpty() || feed.more -> item(key = "loading") { Loading() }
+            feed.loading && feed.videos.isEmpty() -> item(key = "bones") { VideoBones() }
+            feed.more -> item(key = "loading") { Loading() }
             feed.loading -> {}
             failed != null -> item(key = "failed") {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -196,7 +235,7 @@ private fun Watched(model: AppModel, videos: VideoModel, open: (Video) -> Unit) 
         when {
             here && watched.isEmpty() -> EmptyPage(Icons.History, stringResource(R.string.video_nothing_watched))
             here -> LazyColumn(Modifier.fillMaxSize(), contentPadding = dockPadding()) {
-                items(watched, key = { it.id }) { v -> SmallVideo(v) { open(v) } }
+                items(watched, key = { it.id }) { v -> SmallVideo(v, videos) { open(v) } }
                 item(key = "clear") { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { PillButton(stringResource(R.string.video_clear), onClick = videos::forgetWatched) } }
             }
             account is AccountState.Loading -> Loading()
@@ -205,9 +244,10 @@ private fun Watched(model: AppModel, videos: VideoModel, open: (Video) -> Unit) 
                 action = stringResource(R.string.sign_in_with_google), onAction = { context.startActivity(Intent(context, SignInActivity::class.java)) },
             )
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = dockPadding()) {
-                items(feed.videos, key = { it.id }) { v -> SmallVideo(v) { open(v) } }
+                items(feed.videos, key = { it.id }) { v -> SmallVideo(v, videos) { open(v) } }
                 val failed = feed.failed
                 when {
+                    feed.loading && feed.videos.isEmpty() -> item(key = "bones") { VideoBones(small = true) }
                     feed.loading -> item(key = "loading") { Loading() }
                     failed != null -> item(key = "failed") {
                         Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,5 +1,7 @@
 package io.github.grapedjuice.ytmrs
 
+import android.os.Looper
+import android.os.Handler
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
@@ -73,7 +75,27 @@ class VideoService : MediaSessionService() {
             .build()
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                videos.now.value = mediaItem?.toVideo()
                 mediaItem?.toVideo()?.let(videos::noteWatched)
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                // It played to its end, or another was picked.
+                if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex && oldPosition.mediaItem?.mediaId == newPosition.mediaItem?.mediaId) return
+                val id = oldPosition.mediaItem?.mediaId ?: return
+                if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) videos.places.value[id]?.let { videos.notePlace(id, it.length, it.length) }
+                else videos.places.value[id]?.let { videos.notePlace(id, oldPosition.positionMs, it.length) }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                notePlace(player)
+                noting.removeCallbacksAndMessages(null)
+                if (isPlaying) noting.postDelayed(object : Runnable {
+                    override fun run() {
+                        notePlace(player)
+                        noting.postDelayed(this, NOTE_EVERY_MS)
+                    }
+                }, NOTE_EVERY_MS)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -96,6 +118,15 @@ class VideoService : MediaSessionService() {
         session = MediaSession.Builder(this, player).setId("video").setSessionActivity(open).setCallback(Rebuild).build()
     }
 
+    private val noting = Handler(Looper.getMainLooper())
+
+    /** Remembers how far the video is, to go on from there another time. */
+    private fun notePlace(p: Player) {
+        val id = p.currentMediaItem?.mediaId ?: return
+        val length = p.duration.takeIf { it != C.TIME_UNSET && !p.isCurrentMediaItemLive } ?: return
+        VideoModel.get(this).notePlace(id, p.currentPosition, length)
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -103,6 +134,8 @@ class VideoService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        noting.removeCallbacksAndMessages(null)
+        VideoModel.get(this).now.value = null
         session?.run {
             player.release()
             release()
@@ -124,6 +157,7 @@ class VideoService : MediaSessionService() {
     companion object {
         private const val SCHEME = "ytvideo"
         private const val NOTICE = 7301
+        private const val NOTE_EVERY_MS = 10_000L
 
         /** Before the number of a video on the phone, in its id. */
         const val PHONE = "file:"

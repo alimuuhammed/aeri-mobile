@@ -22,6 +22,8 @@ data class Video(
     val length: String = "",
     val views: String = "",
     val published: String = "",
+    /** The channel's own id ("UC…"), when the answer had it. */
+    val channelId: String = "",
 ) {
     val thumb: String get() = "https://i.ytimg.com/vi/$id/hq720.jpg"
 }
@@ -53,6 +55,16 @@ class VideoSite(private val api: InnerTube, private val clock: () -> Long = Syst
         if (l.videos.isEmpty() && AccountParse.loggedOut(v)) throw NotSignedIn()
         return l
     }
+
+    /** The videos of the channel [id], the latest first. Its page doesn't say at each whose it is: that is [name]. */
+    suspend fun channel(id: String, name: String, avatar: String?): VideoList = VideoParse.list(call("browse", buildJsonObject {
+        put("browseId", id)
+        put("params", CHANNEL_VIDEOS)
+    })).of(id, name, avatar)
+
+    suspend fun channelMore(token: String, id: String, name: String, avatar: String?): VideoList = VideoParse.list(call("browse", next(token))).of(id, name, avatar)
+
+    private fun VideoList.of(id: String, name: String, avatar: String?) = copy(videos = videos.map { it.copy(channel = name, channelId = id, avatar = avatar) })
 
     suspend fun homeMore(token: String): VideoList = VideoParse.list(call("browse", next(token), signed = true))
 
@@ -98,6 +110,7 @@ class VideoSite(private val api: InnerTube, private val clock: () -> Long = Syst
     private companion object {
         const val SITE = "https://www.youtube.com"
         const val VERSION = "2.20260708.00.00"
+        const val CHANNEL_VIDEOS = "EgZ2aWRlb3PyBgQKAjoA"
         const val ONLY_VIDEOS = "EgIQAQ%3D%3D"
     }
 }
@@ -143,6 +156,7 @@ internal object VideoParse {
             avatar = image(owner["thumbnail"]["thumbnails"]) ?: asked.avatar,
             views = text(first["viewCount"]["videoViewCountRenderer"]["shortViewCount"]).ifEmpty { text(first["viewCount"]["videoViewCountRenderer"]["viewCount"]) }.ifEmpty { asked.views },
             published = text(first["relativeDateText"]).ifEmpty { asked.published },
+            channelId = channel(owner["navigationEndpoint"]).ifEmpty { channel(owner["title"]["runs"].items.firstOrNull()["navigationEndpoint"]) }.ifEmpty { asked.channelId },
         )
         val related = list(watch["secondaryResults"])
         return VideoPage(
@@ -161,6 +175,7 @@ internal object VideoParse {
             length = text(r["lengthText"]),
             views = text(r["shortViewCountText"]).ifEmpty { text(r["viewCountText"]) },
             published = text(r["publishedTimeText"]),
+            channelId = listOf("ownerText", "longBylineText", "shortBylineText").firstNotNullOfOrNull { k -> channel(r[k]["runs"].items.firstOrNull()["navigationEndpoint"]).ifEmpty { null } }.orEmpty(),
         )
     }
 
@@ -175,14 +190,17 @@ internal object VideoParse {
         val badges = overlays.flatMap { o ->
             o["thumbnailOverlayBadgeViewModel"]["thumbnailBadges"].items + o["thumbnailBottomOverlayViewModel"]["badges"].items
         }.mapNotNull { it["thumbnailBadgeViewModel"]["text"].str }
-        val second = rows.getOrNull(1).orEmpty()
+        // On a channel's own page nothing says whose it is, and the views come first.
+        val own = rows.size == 1 && rows[0].size > 1
+        val second = if (own) rows[0] else rows.getOrNull(1).orEmpty()
         return Video(
             id, title,
-            channel = rows.firstOrNull()?.firstOrNull().orEmpty(),
+            channel = if (own) "" else rows.firstOrNull()?.firstOrNull().orEmpty(),
             avatar = image(m["image"]["decoratedAvatarViewModel"]["avatar"]["avatarViewModel"]["image"]["sources"]),
             length = badges.firstOrNull { b -> b.any(Char::isDigit) && ':' in b }.orEmpty(),
             views = second.getOrNull(0).orEmpty(),
             published = second.getOrNull(1).orEmpty(),
+            channelId = channel(m["image"]["decoratedAvatarViewModel"]["rendererContext"]["commandContext"]["onTap"]["innertubeCommand"]),
         )
     }
 
@@ -191,6 +209,9 @@ internal object VideoParse {
         return e["continuationCommand"]["token"].str
             ?: e["commandExecutorCommand"]["commands"].items.firstNotNullOfOrNull { it["continuationCommand"]["token"].str }
     }
+
+    /** The channel a link leads to; empty for anything else. */
+    private fun channel(e: JsonElement?): String = e["browseEndpoint"]["browseId"].str?.takeIf { it.startsWith("UC") }.orEmpty()
 
     private fun id(s: String?): String? = s?.takeIf { it.length == 11 }
 
